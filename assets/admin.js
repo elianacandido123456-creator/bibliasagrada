@@ -1,0 +1,223 @@
+// Painel do administrador: membros, convites, progresso e mensagens de WhatsApp
+(function () {
+  const { sb, esc, telefoneLimpo, telefoneFormatado, diasDesde, quando, carregarConteudo } = BS;
+  const app = document.getElementById('app');
+  const $ = id => document.getElementById(id);
+  let C, eu, membros = [], modelos = [], filtro = { q: '', tipo: 'todos' };
+  const BASE = location.href.replace(/admin\.html.*$/, '').replace(/[#?].*$/, '');
+  const linkConvite = tok => BASE + 'index.html?convite=' + tok;
+  const zap = (tel, txt) => 'https://wa.me/' + tel + '?text=' + encodeURIComponent(txt);
+
+  $('btSair').onclick = async () => { await sb.auth.signOut(); location.href = 'index.html'; };
+
+  // ---------- modal ----------
+  function abrirModal(html) { $('modalCorpo').innerHTML = html; $('modal').classList.remove('oculto'); }
+  function fecharModal() { $('modal').classList.add('oculto'); }
+  $('modal').addEventListener('click', e => { if (e.target.id === 'modal' || e.target.dataset.fechar !== undefined) fecharModal(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') fecharModal(); });
+
+  async function init() {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) { location.href = 'index.html'; return; }
+    const { data: m } = await sb.from('membros').select('id,igreja_id,nome,papel').eq('user_id', session.user.id).maybeSingle();
+    if (!m || m.papel !== 'admin') { app.innerHTML = '<div class="card"><h2>Acesso restrito</h2><p>Esta área é apenas para administradores.</p><p><a href="index.html">Voltar ao estudo</a></p></div>'; return; }
+    eu = m;
+    try { C = await carregarConteudo(); } catch (e) { C = { paginas: {}, plano: { semanas: [] } }; }
+    await Promise.all([carregarMembros(), carregarModelos()]);
+    render();
+  }
+
+  async function carregarMembros() {
+    const { data, error } = await sb.rpc('painel_admin');
+    if (error) { alert('Erro ao carregar membros: ' + error.message); return; }
+    membros = data || [];
+  }
+  async function carregarModelos() {
+    const { data } = await sb.from('mensagens_modelo').select('*').order('ordem');
+    modelos = data || [];
+  }
+
+  const totPag = () => Object.keys(C.paginas).length;
+  const totSem = () => C.plano.semanas.length;
+  const parado = r => r.ativado && (diasDesde(r.ultima_atividade || r.ultimo_acesso) ?? 999) >= 7;
+
+  function render() {
+    const ativos = membros.filter(r => r.ativado).length;
+    const pend = membros.length - ativos;
+    const par = membros.filter(parado).length;
+    app.innerHTML = `
+      <h1>Olá, ${esc(eu.nome.split(' ')[0])}</h1>
+      <div class="resumo">
+        <div class="card"><b>${membros.length}</b>membros</div>
+        <div class="card"><b>${ativos}</b>ativos</div>
+        <div class="card"><b>${pend}</b>aguardando 1º acesso</div>
+        <div class="card"><b>${par}</b>parados há 7+ dias</div>
+      </div>
+
+      <section class="card"><h2 style="margin-top:0">➕ Cadastrar membro</h2>
+        <form id="fNovo" class="grade" style="align-items:end">
+          <div><label for="nNome">Nome</label><input id="nNome" required maxlength="120"></div>
+          <div><label for="nTel">Telefone (WhatsApp) com DDD</label><input id="nTel" inputmode="tel" placeholder="(21) 99999-9999" required></div>
+          <div><button class="btn pri" style="width:100%">Cadastrar</button></div>
+        </form><p class="erro" id="nErro"></p><div id="nOk"></div>
+      </section>
+
+      <h2>👥 Membros</h2>
+      <div class="grade" style="margin-bottom:10px">
+        <input id="fq" type="search" placeholder="Buscar por nome ou telefone" value="${esc(filtro.q)}">
+        <select id="ft">
+          ${[['todos', 'Todos'], ['ativos', 'Ativos'], ['pendentes', 'Aguardando 1º acesso'], ['parados', 'Parados há 7+ dias']].map(([v, t]) => `<option value="${v}" ${filtro.tipo === v ? 'selected' : ''}>${t}</option>`).join('')}
+        </select>
+      </div>
+      <div id="tabela"></div>
+
+      <h2>💬 Mensagens prontas</h2>
+      <p class="mut">Use <b>{nome}</b>, <b>{link}</b> e <b>{semana}</b> no texto: eles são trocados automaticamente para cada pessoa.</p>
+      <div id="modelos"></div>
+      <button class="btn" id="btNovoModelo">+ Nova mensagem</button>`;
+    $('fNovo').onsubmit = cadastrar;
+    $('fq').oninput = e => { filtro.q = e.target.value; tabela(); };
+    $('ft').onchange = e => { filtro.tipo = e.target.value; tabela(); };
+    $('btNovoModelo').onclick = () => editarModelo(null);
+    tabela(); listaModelos();
+  }
+
+  function tabela() {
+    const q = filtro.q.toLowerCase().replace(/\D/g, '') || null;
+    const qt = filtro.q.toLowerCase();
+    const rows = membros.filter(r => {
+      if (filtro.tipo === 'ativos' && !r.ativado) return false;
+      if (filtro.tipo === 'pendentes' && r.ativado) return false;
+      if (filtro.tipo === 'parados' && !parado(r)) return false;
+      return !qt || r.nome.toLowerCase().includes(qt) || (q && r.telefone.includes(q));
+    });
+    if (!rows.length) { $('tabela').innerHTML = '<p class="mut">Nenhum membro encontrado.</p>'; return; }
+    $('tabela').innerHTML = `<div class="scroll"><table class="adm"><thead><tr><th>Nome</th><th>Situação</th><th>Páginas lidas</th><th>Semanas</th><th>Última atividade</th><th>Ações</th></tr></thead><tbody>
+      ${rows.map(r => {
+        const sit = !r.ativado ? '<span class="pill pend">Aguardando 1º acesso</span>' : parado(r) ? '<span class="pill parado">Parado</span>' : '<span class="pill ok">Ativo</span>';
+        const pp = totPag() ? Math.round(r.topicos_lidos * 100 / totPag()) : 0;
+        return `<tr>
+          <td data-l="Nome"><b>${esc(r.nome)}</b>${r.papel !== 'membro' ? ` <span class="tag">${esc(r.papel)}</span>` : ''}<br><span class="mut">${esc(telefoneFormatado(r.telefone))}</span></td>
+          <td data-l="Situação">${sit}</td>
+          <td data-l="Páginas">${r.topicos_lidos} de ${totPag()} (${pp}%)<div class="barra" style="margin-top:4px"><i style="width:${pp}%"></i></div></td>
+          <td data-l="Semanas">${r.semanas_concluidas} de ${totSem()}</td>
+          <td data-l="Atividade">${r.ativado ? quando(r.ultima_atividade || r.ultimo_acesso) : '—'}</td>
+          <td><div class="linha-acoes">
+            <button class="btn zap peq" data-acao="msg" data-id="${r.membro_id}">💬 WhatsApp</button>
+            ${!r.ativado ? `<button class="btn peq" data-acao="copiar" data-id="${r.membro_id}">Copiar link</button><button class="btn peq" data-acao="novolink" data-id="${r.membro_id}">Novo link</button>` : ''}
+            <button class="btn peq" data-acao="editar" data-id="${r.membro_id}">Editar</button>
+            ${r.membro_id !== eu.id ? `<button class="btn peq" data-acao="remover" data-id="${r.membro_id}">Remover</button>` : ''}
+          </div></td></tr>`;
+      }).join('')}</tbody></table></div>`;
+    $('tabela').querySelectorAll('button[data-acao]').forEach(b => b.onclick = () => acao(b.dataset.acao, membros.find(r => r.membro_id === b.dataset.id)));
+  }
+
+  function textoModelo(mod, r) {
+    const semana = Math.min(totSem() || 1, (r.semanas_concluidas || 0) + 1);
+    return mod.texto
+      .replaceAll('{nome}', r.nome.split(' ')[0])
+      .replaceAll('{link}', r.convite_token ? linkConvite(r.convite_token) : BASE + 'index.html')
+      .replaceAll('{semana}', semana);
+  }
+
+  async function acao(tipo, r) {
+    if (!r) return;
+    if (tipo === 'msg') {
+      abrirModal(`<h2 style="margin-top:0">💬 Mensagem para ${esc(r.nome)}</h2>
+        ${modelos.map(m => `<div class="card" style="margin-bottom:10px"><b>${esc(m.titulo)}</b>
+          <p style="white-space:pre-wrap;font-size:15px">${esc(textoModelo(m, r))}</p>
+          <a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(r.telefone, textoModelo(m, r)))}">Abrir no WhatsApp</a></div>`).join('') || '<p>Nenhuma mensagem cadastrada.</p>'}
+        <button class="btn" data-fechar>Fechar</button>`);
+    }
+    if (tipo === 'copiar') {
+      try { await navigator.clipboard.writeText(linkConvite(r.convite_token)); alertaRapido('Link copiado!'); }
+      catch (e) { abrirModal(`<h3>Link de convite</h3><input value="${esc(linkConvite(r.convite_token))}" readonly onclick="this.select()"><p></p><button class="btn" data-fechar>Fechar</button>`); }
+    }
+    if (tipo === 'novolink') {
+      const { error } = await sb.rpc('gerar_novo_convite', { p_membro: r.membro_id });
+      if (error) return alert(error.message);
+      await carregarMembros(); tabela(); alertaRapido('Novo link gerado. O link anterior não funciona mais.');
+    }
+    if (tipo === 'editar') {
+      abrirModal(`<h2 style="margin-top:0">Editar membro</h2>
+        <label>Nome</label><input id="eNome" value="${esc(r.nome)}" maxlength="120">
+        <label>Telefone</label><input id="eTel" value="${esc(telefoneFormatado(r.telefone))}" ${r.ativado ? 'disabled' : ''}>
+        ${r.ativado ? '<p class="mut">O telefone é o login da pessoa e não pode ser alterado depois do primeiro acesso.</p>' : ''}
+        <label>Perfil</label><select id="ePapel" ${r.membro_id === eu.id ? 'disabled' : ''}>${['membro', 'lider', 'admin'].map(p => `<option ${r.papel === p ? 'selected' : ''} value="${p}">${p}</option>`).join('')}</select>
+        <p class="erro" id="eErro"></p>
+        <div class="linha-acoes"><button class="btn pri" id="eSalvar">Salvar</button><button class="btn" data-fechar>Cancelar</button></div>`);
+      $('eSalvar').onclick = async () => {
+        const upd = { nome: $('eNome').value.trim(), papel: $('ePapel').value };
+        if (!r.ativado) { const t = telefoneLimpo($('eTel').value); if (!t) return ($('eErro').textContent = 'Telefone inválido.'); upd.telefone = t; }
+        const { error } = await sb.from('membros').update(upd).eq('id', r.membro_id);
+        if (error) return ($('eErro').textContent = /duplicate|unique/i.test(error.message) ? 'Este telefone já está cadastrado.' : error.message);
+        fecharModal(); await carregarMembros(); render();
+      };
+    }
+    if (tipo === 'remover') {
+      abrirModal(`<h2 style="margin-top:0">Remover ${esc(r.nome)}?</h2><p>O cadastro deixa de ter acesso ao estudo. O progresso dessa pessoa deixa de aparecer no painel.</p>
+        <div class="linha-acoes"><button class="btn pri" id="rSim">Remover</button><button class="btn" data-fechar>Cancelar</button></div>`);
+      $('rSim').onclick = async () => {
+        const { error } = await sb.from('membros').delete().eq('id', r.membro_id);
+        if (error) return alert(error.message);
+        fecharModal(); await carregarMembros(); render();
+      };
+    }
+  }
+
+  async function cadastrar(e) {
+    e.preventDefault();
+    $('nErro').textContent = ''; $('nOk').innerHTML = '';
+    const nome = $('nNome').value.trim(), tel = telefoneLimpo($('nTel').value);
+    if (!tel) return ($('nErro').textContent = 'Telefone inválido. Use DDD + número.');
+    const bt = e.target.querySelector('button'); bt.disabled = true;
+    const { data, error } = await sb.from('membros').insert({ igreja_id: eu.igreja_id, nome, telefone: tel, papel: 'membro' }).select('id').single();
+    bt.disabled = false;
+    if (error) return ($('nErro').textContent = /duplicate|unique/i.test(error.message) ? 'Este telefone já está cadastrado.' : error.message);
+    e.target.reset();
+    await carregarMembros(); render();
+    const r = membros.find(x => x.membro_id === data.id);
+    const conv = modelos.find(m => m.texto.includes('{link}')) || { texto: 'Olá, {nome}! Seu acesso ao estudo bíblico: {link}' };
+    $('nOk').innerHTML = `<p class="okmsg">✓ ${esc(nome)} cadastrado(a).</p>
+      <div class="linha-acoes"><a class="btn zap" target="_blank" rel="noopener" href="${esc(zap(tel, textoModelo(conv, r)))}">💬 Enviar convite pelo WhatsApp</a>
+      <button class="btn" id="cpNovo">Copiar link</button></div>`;
+    $('cpNovo').onclick = () => acao('copiar', r);
+  }
+
+  // ---------- modelos de mensagem ----------
+  function listaModelos() {
+    $('modelos').innerHTML = modelos.map(m => `<div class="card" style="margin-bottom:10px"><b>${esc(m.titulo)}</b>
+      <p style="white-space:pre-wrap;font-size:15px;margin:6px 0">${esc(m.texto)}</p>
+      <div class="linha-acoes"><button class="btn peq" data-ed="${m.id}">Editar</button><button class="btn peq" data-del="${m.id}">Excluir</button></div></div>`).join('');
+    $('modelos').querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editarModelo(modelos.find(m => m.id === b.dataset.ed)));
+    $('modelos').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+      const { error } = await sb.from('mensagens_modelo').delete().eq('id', b.dataset.del);
+      if (error) return alert(error.message);
+      await carregarModelos(); listaModelos();
+    });
+  }
+  function editarModelo(m) {
+    abrirModal(`<h2 style="margin-top:0">${m ? 'Editar' : 'Nova'} mensagem</h2>
+      <label>Título</label><input id="mTit" maxlength="80" value="${esc(m ? m.titulo : '')}">
+      <label>Texto</label><textarea id="mTxt" maxlength="2000">${esc(m ? m.texto : 'Olá, {nome}! ')}</textarea>
+      <p class="mut">Variáveis: {nome}, {link}, {semana}</p><p class="erro" id="mErro"></p>
+      <div class="linha-acoes"><button class="btn pri" id="mSalvar">Salvar</button><button class="btn" data-fechar>Cancelar</button></div>`);
+    $('mSalvar').onclick = async () => {
+      const reg = { titulo: $('mTit').value.trim(), texto: $('mTxt').value.trim() };
+      if (!reg.titulo || !reg.texto) return ($('mErro').textContent = 'Preencha título e texto.');
+      const { error } = m ? await sb.from('mensagens_modelo').update(reg).eq('id', m.id)
+        : await sb.from('mensagens_modelo').insert({ ...reg, igreja_id: eu.igreja_id, ordem: modelos.length + 1 });
+      if (error) return ($('mErro').textContent = error.message);
+      fecharModal(); await carregarModelos(); listaModelos();
+    };
+  }
+
+  function alertaRapido(t) {
+    const d = document.createElement('div');
+    d.textContent = t;
+    d.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#14202c;color:#fff;padding:12px 18px;border-radius:12px;z-index:30;font-weight:600';
+    document.body.appendChild(d); setTimeout(() => d.remove(), 2600);
+  }
+
+  init();
+})();
