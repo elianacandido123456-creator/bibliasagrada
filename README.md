@@ -12,9 +12,14 @@ Estudo bíblico navegável (Jesus no centro, trilhas de Gênesis em diante), com
 | `assets/conteudo.json` | Conteúdo gerado a partir de `conteudo/*.md` |
 | `conteudo/` | Textos dos estudos em Markdown (fonte) |
 | `scripts/build_conteudo.py` | Gera o `conteudo.json` |
-| `supabase/` | SQL do banco (já executado) |
+| `supabase/` | SQL do banco e Edge Function `admin-redefinir-senha` |
 
-## Adicionar ou corrigir conteúdo
+## Conteúdo (editor no painel)
+O conteúdo fica no Supabase e é editado pelo **Painel → Conteúdo** (somente super administrador):
+páginas, trilhas, seções/épocas, ordem, plano de estudo e importação de arquivos `.md` novos.
+O arquivo `assets/conteudo.json` serve só como importação inicial e reserva.
+
+## Gerar o conteudo.json a partir dos .md (opcional)
 1. Edite ou crie arquivos em `conteudo/` (páginas começam com `# 👤`, `# 🧵` ou `# 📍`).
 2. Rode `python3 scripts/build_conteudo.py`.
 3. Publique o `assets/conteudo.json` atualizado.
@@ -26,5 +31,5 @@ Links entre páginas: `[[Abraão]]` ou `[[Monte Ararate|Ararate]]`. Links para p
 - Regras RLS: cada igreja vê só os seus dados; anotações são visíveis apenas para o próprio usuário.
 - No Supabase, "Confirm email" deve ficar **desligado** (o login usa um e-mail interno `tel<telefone>@bibliasagrada.app`).
 
-## Pendências conhecidas
-- Troca de senha esquecida: hoje o admin não consegue redefinir a senha de quem já ativou. Próxima versão: função segura no servidor (Edge Function).
+## Senha esquecida
+Painel → membro → **Nova senha** gera uma senha temporária (Edge Function `admin-redefinir-senha`, que usa a service role só no servidor). O usuário troca depois em **Conta → Trocar senha**.
