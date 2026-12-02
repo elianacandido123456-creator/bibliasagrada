@@ -1,5 +1,25 @@
 // Página do aluno: login, primeiro acesso, estudo, progresso e anotações
 (function () {
+  const diasLeitura = new Set();
+  const diaLocal = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  function marcarDia() {
+    const h = diaLocal(new Date()); diasLeitura.add(h);
+    try { const a = JSON.parse(localStorage.getItem('bs-dias') || '[]'); if (!a.includes(h)) { a.push(h); localStorage.setItem('bs-dias', JSON.stringify(a.slice(-60))); } } catch (e) {}
+  }
+  function diasDaSemana() { // domingo a sábado
+    const hoje = new Date(), ini = new Date(hoje); ini.setDate(hoje.getDate() - hoje.getDay());
+    let n = 0; for (let i = 0; i < 7; i++) { const d = new Date(ini); d.setDate(ini.getDate() + i); if (diasLeitura.has(diaLocal(d))) n++; }
+    return n;
+  }
+  const IC = {
+    seta: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+    volta: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+    ok: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
+    chama: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#F2C46B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2c1 3 4 5 4 9a4 4 0 0 1-8 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 0-8z"/></svg>',
+    cal: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>',
+    lupa: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+    lapis: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>'
+  };
   const { sb, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, mudarFonte, carregarConteudo, lembrar, setLembrar } = BS;
   const app = document.getElementById('app');
   const $ = id => document.getElementById(id);
@@ -62,8 +82,11 @@
       }
     }
     sb.rpc('registrar_acesso').then(() => {});
-    const { data: prog } = await sb.from('progresso').select('tipo,item');
-    (prog || []).forEach(r => (r.tipo === 'topico' ? lidos : semanasFeitas).add(r.item));
+    const { data: prog } = await sb.from('progresso').select('tipo,item,atualizado_em');
+    (prog || []).forEach(r => { (r.tipo === 'topico' ? lidos : semanasFeitas).add(r.item); if (r.atualizado_em) diasLeitura.add(diaLocal(new Date(r.atualizado_em))); });
+    try { (JSON.parse(localStorage.getItem('bs-dias') || '[]')).forEach(d => diasLeitura.add(d)); } catch (e) {}
+    $('navBaixo').classList.remove('oculto');
+    $('navBiblia').onclick = () => { let r = 'GEN.1'; try { r = localStorage.getItem('bs-cap') || r; } catch (e) {} const [c, n] = r.split('.'); window.BS_BIBLIA && BS_BIBLIA.abrir(c, +n || 1, 0, 0); };
     window.addEventListener('hashchange', rota);
     rota();
   }
@@ -149,6 +172,8 @@
     else if (h === 'explorar') explorar();
     else if (h === 'conta') conta();
     else inicio();
+    const r = h.startsWith('t-') || h.startsWith('p-') ? 'inicio' : h;
+    document.querySelectorAll('#navBaixo [data-r]').forEach(a => a.classList.toggle('ativo', a.dataset.r === r));
     window.scrollTo(0, 0);
   }
 
@@ -180,36 +205,49 @@
 
   // ---------------- telas ----------------
   function inicio() {
-    const total = Object.keys(C.paginas).length;
-    const nome = esc((membro.nome || '').split(' ')[0]);
+    const primeiro = esc((membro.nome || '').split(' ')[0]);
+    const agora = new Date(), hora = agora.getHours();
+    const saud = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
+    const dataTxt = agora.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
     let ultima = null; try { ultima = localStorage.getItem('bs-ultima'); } catch (e) {}
-    const up = ultima && C.paginas[ultima];
+    const up = ultima && C.paginas[ultima], tUp = up && C.trilhas.find(x => x.paginas.includes(ultima));
+    const nDias = Math.min(diasDaSemana(), 4);
     const nSem = C.plano.semanas.length, feitas = C.plano.semanas.filter(s => semanasFeitas.has('jesus:' + s.n)).length;
+    const cam = C.trilhas.filter(t => !(t.ordem >= COMPLEMENTAR)), comp = C.trilhas.filter(t => t.ordem >= COMPLEMENTAR);
+    const iProx = cam.findIndex(t => t.paginas.length && t.paginas.some(s => !lidos.has(s)));
+    const tempoAtual = (() => { // ponto da linha do tempo mais adiantado já lido
+      let k = -1; LINHA_TEMPO.forEach(([, alvo], i) => { const s = slugDoTempo(alvo); if (s && lidos.has(s)) k = i; }); return k;
+    })();
     app.innerHTML = `
-      <section class="saud"><h1>Olá, ${nome}!</h1>
-        <p class="mut">Você já leu ${lidos.size} de ${total} páginas.</p>${barra(lidos.size, total, 'ouro')}
-        ${up ? `<p style="margin:12px 0 0"><a class="btn pri" href="#p-${ultima}">Continuar: ${esc(up.titulo)} →</a></p>` : ''}
+      <section class="ola"><div><p>${esc(dataTxt.charAt(0).toUpperCase() + dataTxt.slice(1))}</p><h1>${saud}, ${primeiro}</h1></div>
+        <a class="avatar" href="#conta" aria-label="Minha conta">${esc(primeiro.charAt(0) || '?')}</a></section>
+      <section class="semanal">
+        <div class="topo2"><div><p class="rot">SUA SEMANA COM A PALAVRA</p><p class="num">${nDias} de 4 dias</p></div>${IC.chama}</div>
+        <div class="dias">${[0, 1, 2, 3].map(i => `<i class="${i < nDias ? 'on' : ''}"></i>`).join('')}</div>
+        <p class="dica">${nDias >= 4 ? 'Meta da semana alcançada! Continue firme.' : 'Estudar a Palavra pelo menos 4 dias por semana faz diferença.'}</p>
+        ${up ? `<a class="continuar" href="#p-${ultima}"><span><small>Continuar de onde parou</small><b>${esc(up.titulo)}${tUp ? ' · ' + esc(tUp.titulo) : ''}</b></span>${IC.seta}</a>`
+          : (iProx >= 0 ? `<a class="continuar" href="#t-${cam[iProx].id}"><span><small>Comece por aqui</small><b>${esc(cam[iProx].titulo)}</b></span>${IC.seta}</a>` : '')}
       </section>
-      <h2>Linha do tempo da Bíblia</h2>
-      <p class="mut">A história em ordem, do começo ao fim. Toque num ponto para abrir.</p>
+      <div class="secao-t"><h2>Linha do tempo da Bíblia</h2></div>
       <div class="tempo">${LINHA_TEMPO.map(([t, alvo], i) => { const s = slugDoTempo(alvo);
-        return (i ? '<b class="seta" aria-hidden="true">→</b>' : '') + (s ? `<a href="#p-${s}"><em>${i + 1}</em>${esc(t)}</a>` : `<span><em>${i + 1}</em>${esc(t)}<small>em breve</small></span>`); }).join('')}</div>
-      <h2>Estudos: siga o caminho</h2>
-      <p class="mut">Para aprender em ordem, comece pelo Passo 1. Você pode abrir qualquer estudo quando quiser.</p>
-      ${(() => {
-        const cart = (t, passo, prox) => {
-          const n = t.paginas.filter(s => lidos.has(s)).length;
-          return `<a class="card trilha${prox ? ' prox' : ''}" style="text-decoration:none;color:inherit" href="#t-${t.id}">${passo ? `<span class="passo">Passo ${passo}</span>` : ''}${prox ? '<span class="proxtag">👉 Seu próximo passo</span>' : ''}<h3>${esc(t.titulo)}</h3><p>${esc(t.descricao)}</p>${barra(n, t.paginas.length)}<p class="mut" style="margin:6px 0 0">${n} de ${t.paginas.length} lidas</p></a>`;
-        };
-        const cam = C.trilhas.filter(t => !(t.ordem >= COMPLEMENTAR)), comp = C.trilhas.filter(t => t.ordem >= COMPLEMENTAR);
-        const iProx = cam.findIndex(t => t.paginas.length && t.paginas.some(s => !lidos.has(s)));
-        return `<div class="grade">${cam.map((t, i) => cart(t, i + 1, i === iProx)).join('')}</div>` +
-          (comp.length ? `<h2>📚 Para estudar junto</h2><p class="mut">Estes estudos atravessam toda a Bíblia. Leia junto com o caminho, quando quiser.</p><div class="grade">${comp.map(t => cart(t, 0, false)).join('')}` : '<div class="grade">');
-      })()}
-        <a class="card trilha" style="text-decoration:none;color:inherit;border-left-color:var(--ouro)" href="#plano"><h3>📅 ${esc(C.plano.titulo)}</h3><p>Uma leitura por semana, com espaço para anotar o que Deus falar com você.</p>${barra(feitas, nSem, 'ouro')}<p class="mut" style="margin:6px 0 0">${feitas} de ${nSem} semanas</p></a>
-        <a class="card trilha" style="text-decoration:none;color:inherit;border-left-color:#9aa8b6" href="#explorar"><h3>🔎 Explorar</h3><p>Pessoas, temas e lugares da Bíblia, todos ligados entre si. Busque por qualquer assunto.</p></a>
+        return s ? `<a href="#p-${s}" class="${i === tempoAtual ? 'atual' : ''}"><em>${i + 1}</em>${esc(t)}</a>` : `<span><em>${i + 1}</em>${esc(t)}<small>em breve</small></span>`; }).join('')}</div>
+      <div class="secao-t"><h2>Seu caminho</h2></div>
+      <p class="mut" style="margin:-4px 0 12px">Para aprender em ordem, siga os passos. Você pode abrir qualquer estudo quando quiser.</p>
+      <div class="caminho">${cam.map((t, i) => {
+        const n = t.paginas.filter(s => lidos.has(s)).length, tot = t.paginas.length, feito = tot && n === tot, prox = i === iProx;
+        const rot = feito ? `Passo ${i + 1} · Concluído` : prox ? 'Seu próximo passo' : `Passo ${i + 1} · ${tot} ${tot === 1 ? 'página' : 'páginas'}`;
+        return `<a class="passo2${feito ? ' feito' : ''}${prox ? ' prox' : ''}" href="#t-${t.id}"><span class="l"><span class="n">${feito ? IC.ok : i + 1}</span><span class="t"><small>${rot}</small><b>${esc(t.titulo)}</b></span>${!feito && n ? `<span class="q">${n}/${tot}</span>` : ''}</span>${prox && n ? barra(n, tot) : ''}</a>`;
+      }).join('')}</div>
+      ${comp.length ? `<div class="secao-t"><h2>Para estudar junto</h2></div><p class="mut" style="margin:-4px 0 12px">Estes estudos atravessam toda a Bíblia. Leia junto com o caminho.</p>
+        <div class="grade">${comp.map(t => { const n = t.paginas.filter(s => lidos.has(s)).length;
+          return `<a class="card trilha" style="text-decoration:none;color:inherit" href="#t-${t.id}"><h3>${esc(t.titulo)}</h3><p>${esc(t.descricao)}</p>${barra(n, t.paginas.length)}<p class="mut" style="margin:6px 0 0">${n} de ${t.paginas.length} lidas</p></a>`; }).join('')}</div>` : ''}
+      <div class="secao-t"><h2>Mais</h2></div>
+      <div class="atalhos">
+        <a class="atalho" href="#plano"><span class="ico">${IC.cal}</span><span><b>${esc(C.plano.titulo)}</b><small>${feitas} de ${nSem} semanas</small></span></a>
+        <a class="atalho" href="#explorar"><span class="ico">${IC.lupa}</span><span><b>Explorar</b><small>Pessoas, temas e lugares ligados entre si</small></span></a>
       </div>`;
   }
+
 
   function trilha(id) {
     const t = C.trilhas.find(x => x.id === id);
@@ -228,6 +266,25 @@
       })()}`;
   }
 
+  // Dá forma às partes do estudo: "Em uma frase", "Ligações rápidas", "Onde Jesus aparece" e "Oração"
+  function arrumarConteudo(art) {
+    if (!art) return;
+    art.querySelectorAll('p').forEach(p => {
+      const b = p.querySelector('b'); if (!b || p.firstElementChild !== b) return;
+      const t = norm(b.textContent);
+      if (t.startsWith('em uma frase')) p.classList.add('frase');
+      if (t.startsWith('ligacoes rapidas') && p.nextElementSibling && p.nextElementSibling.tagName === 'UL') p.nextElementSibling.classList.add('ligacoes');
+    });
+    const embrulhar = (teste, cls) => art.querySelectorAll('h2,h3').forEach(h => {
+      if (!teste(norm(h.textContent))) return;
+      const box = document.createElement('div'); box.className = cls;
+      h.before(box); let n = h;
+      while (n && !(n !== h && /^(H2|H3|HR)$/.test(n.tagName))) { const prox = n.nextElementSibling; box.appendChild(n); n = prox; }
+    });
+    embrulhar(t => t.includes('onde jesus aparece'), 'jesus');
+    embrulhar(t => t.includes('oracao'), 'oracao');
+  }
+
   async function pagina(sl) {
     const p = C.paginas[sl];
     if (!p) { app.innerHTML = '<p>Página não encontrada.</p><p><a href="#inicio">Voltar ao início</a></p>'; return; }
@@ -236,23 +293,28 @@
     const i = t.paginas.indexOf(sl), ant = t.paginas[i - 1], prox = t.paginas[i + 1];
     const cit = [...(citadoPor[sl] || [])];
     const lido = lidos.has(sl);
-    app.innerHTML = `
-      <p><a href="#t-${t.id}">← ${esc(t.titulo)}</a> · <span class="mut">${i + 1} de ${t.paginas.length}</span></p>
-      <span class="tag">${TIPO_ROTULO[p.tipo]}</span>${p.secao ? `<span class="mut">${esc(p.secao)}</span>` : ''}
+    marcarDia();
+    app.innerHTML = `<div class="pagina">
+      <div class="pg-topo"><a class="voltar" href="#t-${t.id}" aria-label="Voltar para ${esc(t.titulo)}">${IC.volta}</a><span class="onde">${esc(t.titulo)} · ${i + 1} de ${t.paginas.length}</span><span style="width:44px"></span></div>
+      <div class="pg-prog"><i style="width:${pct(i + 1, t.paginas.length)}%"></i></div>
+      <div class="chips"><span class="chip">${TIPO_ROTULO[p.tipo]}</span>${p.secao ? `<span class="chip cinza">${esc(p.secao)}</span>` : ''}</div>
       <h1>${esc(p.titulo)}</h1>${p.subtitulo ? `<p class="sub">${esc(p.subtitulo)}</p>` : ''}
-      <article class="conteudo">${markdown(p.md, C.alias)}</article>
-      <section class="nota"><h3>📝 O que Deus falou comigo</h3>
+      <article class="conteudo" id="conteudo">${markdown(p.md, C.alias)}</article>
+      <section class="nota" id="secNota"><h3>📝 O que Deus falou comigo</h3>
         <textarea id="nota" placeholder="Escreva aqui o que você aprendeu ou sentiu. Só você vê estas anotações."></textarea>
         <div class="estado" id="notaEstado"></div></section>
       ${cit.length ? `<section class="citado"><h3>🔗 Esta página aparece em</h3>${cit.map(s => `<a class="btn peq" href="#p-${s}">${esc(C.paginas[s].titulo)}</a>`).join('')}</section>` : ''}
-      <div class="acoes">
-        ${ant ? `<a class="btn" href="#p-${ant}">← Anterior</a>` : '<span></span>'}
-        <button class="btn ${lido ? 'ok' : 'pri'}" id="btLido">${lido ? '✓ Lido' : 'Marcar como lido'}</button>
-        ${prox ? `<a class="btn" href="#p-${prox}">Próximo →</a>` : '<span></span>'}
-      </div>`;
+      <div class="barra-acao">
+        ${ant ? `<a class="btn" href="#p-${ant}" aria-label="Página anterior">${IC.volta}</a>` : ''}
+        <a class="btn" href="#secNota" aria-label="Minhas anotações">${IC.lapis}</a>
+        <button class="btn ${lido ? 'ok' : 'pri'}" id="btLido">${lido ? '✓ Lida' : 'Marcar como lida'}</button>
+        ${prox ? `<a class="btn" href="#p-${prox}" aria-label="Próxima página">${IC.seta}</a>` : ''}
+      </div></div>`;
+    arrumarConteudo($('conteudo'));
+        document.querySelector('.barra-acao a[href="#secNota"]').onclick = e => { e.preventDefault(); $('secNota').scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => $('nota').focus(), 400); };
     $('btLido').onclick = async () => {
       const novo = !lidos.has(sl);
-      if (await marcar('topico', sl, novo)) { const b = $('btLido'); b.className = 'btn ' + (novo ? 'ok' : 'pri'); b.textContent = novo ? '✓ Lido' : 'Marcar como lido'; }
+      if (await marcar('topico', sl, novo)) { const b = $('btLido'); b.className = 'btn ' + (novo ? 'ok' : 'pri'); b.textContent = novo ? '✓ Lida' : 'Marcar como lida'; if (novo) marcarDia(); }
     };
     const nota = $('nota'), est = $('notaEstado');
     nota.disabled = true; est.textContent = 'Carregando…';
