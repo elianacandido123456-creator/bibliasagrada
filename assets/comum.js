@@ -31,6 +31,7 @@
   // ---------- Markdown → HTML (subconjunto usado no conteúdo) ----------
   function inline(s, alias) {
     let h = esc(s);
+    if (window.BS_BIBLIA) h = window.BS_BIBLIA.linkar(h);
     h = h.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, alvo, rot) => {
       const sl = alias && alias[norm(alvo)];
       const txt = rot || alvo;
@@ -43,12 +44,14 @@
   function markdown(md, alias) {
     const L = md.replace(/\r/g, '').split('\n');
     let h = '', i = 0;
+    if (window.BS_BIBLIA) window.BS_BIBLIA.inicio();
     while (i < L.length) {
       const l = L[i];
       if (!l.trim()) { i++; continue; }
       let m;
       if ((m = l.match(/^(#{1,4}) (.*)$/))) {
         const n = Math.min(4, m[1].length + 1);
+        if (window.BS_BIBLIA) window.BS_BIBLIA.cabecalho(m[2]);
         h += `<h${n}>${inline(m[2], alias)}</h${n}>`; i++; continue;
       }
       if (/^-{3,}\s*$/.test(l)) { h += '<hr>'; i++; continue; }

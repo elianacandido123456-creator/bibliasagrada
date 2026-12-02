@@ -103,3 +103,19 @@ table.adm th,table.adm td{padding:10px 8px;border-bottom:1px solid var(--lin);ve
 }
 @media(max-width:480px){#fMenos,#fMais{display:none}.topo{gap:6px}.topo .marca{font-size:17px}}
 @media(prefers-reduced-motion:reduce){.barra i{transition:none}}
+/* Leitor bíblico */
+a.ref{color:#1f6fb5;text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
+a.ref:hover{text-decoration-style:solid}
+.biblia-modal .leitor{max-width:640px;display:flex;flex-direction:column;padding:0;overflow:hidden}
+.leitor-topo{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #e3ebf3;background:#f5f9fd}
+.leitor-topo h3{flex:1;margin:0;text-align:center;font-size:1.15rem}
+.leitor-topo button{min-width:40px;padding:6px 10px}
+.leitor-texto{overflow:auto;padding:12px 18px;max-height:60vh;line-height:1.7}
+.leitor-texto .vs{margin:0 0 6px;padding:2px 6px;border-radius:6px}
+.leitor-texto .vs.on{background:#fff3c4}
+.leitor-texto sup{color:#2b7bc9;font-weight:700;margin-right:2px}
+.leitor-texto i.add{color:#5b6b7a}
+.leitor-rodape{padding:10px 14px 14px;border-top:1px solid #e3ebf3;display:flex;flex-direction:column;gap:8px}
+.leitor-rodape p{margin:0}
+
+.leitor-rodape .credito{font-size:.72rem;color:#7a8794}
