@@ -34,7 +34,7 @@
   function render() {
     if (!T.length) return telaPrimeiraImportacao();
     box.innerHTML = `<h1>📚 Conteúdo</h1><p class="mut">As alterações aparecem para todos os usuários assim que você salva.</p>
-      <div class="linha-acoes" style="margin-bottom:14px">${[['paginas', '📄 Páginas'], ['trilhas', '🧭 Trilhas'], ['plano', '📅 Plano de estudo'], ['importar', '⬆️ Importar .md']]
+      <div class="linha-acoes" style="margin-bottom:14px">${[['paginas', '📄 Páginas'], ['trilhas', '🧭 Trilhas'], ['importar', '⬆️ Importar .md']]
         .map(([k, t]) => `<button class="btn peq ${sub === k ? 'pri' : ''}" data-sub="${k}">${t}</button>`).join('')}</div><div id="edArea"></div>`;
     box.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => { sub = b.dataset.sub; selP = null; render(); });
     ({ paginas: telaPaginas, trilhas: telaTrilhas, plano: telaPlano, importar: telaImportarMd })[sub]();

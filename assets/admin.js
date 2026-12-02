@@ -16,6 +16,75 @@
   $('modal').addEventListener('click', e => { if (e.target.id === 'modal' || e.target.dataset.fechar !== undefined) fecharModal(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') fecharModal(); });
 
+  // ---------- planos da igreja (criados pelo pastor/admin) ----------
+  let planosAdm = [], plEdit = null;
+  const nomeIt = it => it.t === 'p' ? (C.paginas[it.v] ? '📄 ' + C.paginas[it.v].titulo : '⚠️ página removida') : '📖 ' + BS_BIBLIA.nomeCap(it.v);
+  async function telaPlanos() {
+    const box = $('planosAdm');
+    const { data, error } = await sb.from('planos').select('*').order('criado_em');
+    if (error) { box.innerHTML = `<p class="erro">Não foi possível carregar os planos: ${esc(error.message)}. Rode o arquivo supabase/05_planos.sql no Supabase.</p>`; return; }
+    planosAdm = data || [];
+    if (plEdit) return formPlano(box);
+    box.innerHTML = `<h1>Planos da igreja</h1>
+      <p class="mut">Crie planos com os estudos do app e capítulos da Bíblia. O app divide a leitura pelos dias. Os planos publicados aparecem para todos os membros em "Planos". Os planos automáticos (Bíblia em ordem, Bíblia inteira, Novo Testamento…) já aparecem sozinhos.</p>
+      <p><button class="btn pri" id="plNovo">+ Novo plano</button></p>
+      <div class="lista">${planosAdm.map(p => `<div class="item" style="cursor:default"><span style="flex:1"><b>${esc(p.titulo)}</b><br><span class="mut">${(p.itens || []).length} leituras · ${p.dias} dias</span></span>
+        <span class="pill ${p.publicado ? 'ok' : 'pend'}">${p.publicado ? 'publicado' : 'rascunho'}</span>
+        <button class="btn peq" data-ed="${p.id}">Editar</button></div>`).join('') || '<p class="mut">Nenhum plano criado ainda.</p>'}</div>`;
+    $('plNovo').onclick = () => { plEdit = { titulo: '', descricao: '', dias: 30, itens: [], publicado: false }; formPlano(box); };
+    box.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { plEdit = JSON.parse(JSON.stringify(planosAdm.find(p => p.id === b.dataset.ed))); formPlano(box); });
+  }
+  function formPlano(box) {
+    const P = plEdit;
+    const opcoes = (C.trilhas || []).map(t => `<optgroup label="${esc(t.titulo)}">${t.paginas.map(s => `<option value="${esc(s)}">${esc(C.paginas[s].titulo)}</option>`).join('')}</optgroup>`).join('');
+    box.innerHTML = `<p><button class="btn peq" id="plVoltar">← Planos</button></p>
+      <div class="card"><h2 style="margin-top:0">${P.id ? 'Editar plano' : 'Novo plano'}</h2>
+        <label for="plT">Título</label><input id="plT" maxlength="120" value="${esc(P.titulo)}" placeholder="Ex.: 21 dias de oração">
+        <label for="plD">Descrição</label><textarea id="plD" maxlength="1000" style="min-height:70px">${esc(P.descricao)}</textarea>
+        <label for="plDias">Duração (dias)</label><input id="plDias" type="number" min="1" max="730" value="${P.dias}" style="max-width:160px">
+        <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="plPub" ${P.publicado ? 'checked' : ''} style="width:22px;height:22px"> Publicado (os membros veem)</label>
+      </div>
+      <div class="card" style="margin-top:12px"><h3 style="margin-top:0">Leituras (${P.itens.length})</h3>
+        <label for="plPag">Adicionar um estudo do app</label>
+        <div class="linha-acoes"><select id="plPag" style="flex:1">${opcoes}</select><button class="btn" id="plAddPag">Adicionar</button></div>
+        <label for="plRef">Adicionar capítulos da Bíblia</label>
+        <div class="linha-acoes"><input id="plRef" placeholder="Ex.: João 3; Salmos 1-10; Rute" style="flex:1"><button class="btn" id="plAddRef">Adicionar</button></div>
+        <div class="estado" id="plRefEst"></div>
+        <div class="lista" style="margin-top:10px">${P.itens.map((it, i) => `<div class="item" style="cursor:default"><span class="dot">${i + 1}</span><span style="flex:1">${esc(nomeIt(it))}</span>
+          <button class="btn peq" data-up="${i}" aria-label="Subir">↑</button><button class="btn peq" data-dn="${i}" aria-label="Descer">↓</button><button class="btn peq" data-rm="${i}" aria-label="Remover">✕</button></div>`).join('')}</div>
+        ${P.itens.length ? `<p class="mut">≈ ${Math.max(1, Math.ceil(P.itens.length / (P.dias || 1)))} leitura(s) por dia.</p>` : ''}
+      </div>
+      <div class="linha-acoes" style="margin-top:14px"><button class="btn pri" id="plSalvar">Salvar</button>${P.id ? '<button class="btn" id="plExcluir">Excluir plano</button>' : ''}</div>`;
+    const ler = () => { P.titulo = $('plT').value.trim(); P.descricao = $('plD').value.trim(); P.dias = Math.min(730, Math.max(1, +$('plDias').value || 30)); P.publicado = $('plPub').checked; };
+    const redesenhar = () => { ler(); formPlano(box); };
+    $('plVoltar').onclick = () => { plEdit = null; telaPlanos(); };
+    $('plAddPag').onclick = () => { P.itens.push({ t: 'p', v: $('plPag').value }); redesenhar(); };
+    $('plAddRef').onclick = () => {
+      const r = BS_BIBLIA.capitulos($('plRef').value);
+      const msg = r.erros.length ? 'Não entendi: ' + r.erros.join('; ') + '. Use o nome completo do livro, como "1 Coríntios 13".' : '';
+      if (!r.caps.length) { $('plRefEst').textContent = msg; return; }
+      r.caps.forEach(v => P.itens.push({ t: 'c', v })); redesenhar(); if (msg) $('plRefEst').textContent = msg;
+    };
+    box.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { P.itens.splice(+b.dataset.rm, 1); redesenhar(); });
+    box.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { const i = +b.dataset.up; if (i > 0) [P.itens[i - 1], P.itens[i]] = [P.itens[i], P.itens[i - 1]]; redesenhar(); });
+    box.querySelectorAll('[data-dn]').forEach(b => b.onclick = () => { const i = +b.dataset.dn; if (i < P.itens.length - 1) [P.itens[i + 1], P.itens[i]] = [P.itens[i], P.itens[i + 1]]; redesenhar(); });
+    $('plSalvar').onclick = async () => {
+      ler();
+      if (P.titulo.length < 2) return alert('Dê um título ao plano.');
+      if (!P.itens.length) return alert('Adicione pelo menos uma leitura.');
+      const rec = { igreja_id: eu.igreja_id, titulo: P.titulo, descricao: P.descricao, dias: P.dias, itens: P.itens, publicado: P.publicado, atualizado_em: new Date().toISOString() };
+      const { error } = P.id ? await sb.from('planos').update(rec).eq('id', P.id) : await sb.from('planos').insert(rec);
+      if (error) return alert('Não foi possível salvar: ' + error.message);
+      plEdit = null; alertaRapido('Plano salvo ✓'); telaPlanos();
+    };
+    if ($('plExcluir')) $('plExcluir').onclick = async () => {
+      if (!confirm('Excluir este plano? Quem estiver seguindo deixará de vê-lo.')) return;
+      const { error } = await sb.from('planos').delete().eq('id', P.id);
+      if (error) return alert('Não foi possível excluir: ' + error.message);
+      plEdit = null; telaPlanos();
+    };
+  }
+
   async function init() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) { location.href = 'index.html'; return; }
@@ -44,15 +113,17 @@
   const parado = r => r.ativado && (diasDesde(r.ultima_atividade || r.ultimo_acesso) ?? 999) >= 7;
 
   function abas() {
-    return souSuper ? `<div class="linha-acoes" style="margin-bottom:8px">
+    return `<div class="linha-acoes" style="margin-bottom:8px">
       <button class="btn ${aba === 'membros' ? 'pri' : ''}" data-aba="membros">👥 Membros</button>
-      <button class="btn ${aba === 'conteudo' ? 'pri' : ''}" data-aba="conteudo">📚 Conteúdo</button></div>` : '';
+      <button class="btn ${aba === 'planos' ? 'pri' : ''}" data-aba="planos">📅 Planos</button>
+      ${souSuper ? `<button class="btn ${aba === 'conteudo' ? 'pri' : ''}" data-aba="conteudo">📚 Conteúdo</button>` : ''}</div>`;
   }
   function ligarAbas() {
     app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; render(); });
   }
 
   function render() {
+    if (aba === 'planos') { app.innerHTML = abas() + '<div id="planosAdm"></div>'; ligarAbas(); telaPlanos(); return; }
     if (aba === 'conteudo' && souSuper) {
       app.innerHTML = abas() + '<div id="editor"></div>'; ligarAbas();
       window.BS_EDITOR.abrir($('editor'), { esc, abrirModal, fecharModal, alertaRapido });

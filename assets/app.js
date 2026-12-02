@@ -1,6 +1,32 @@
 // Página do aluno: login, primeiro acesso, estudo, progresso e anotações
 (function () {
-  const diasLeitura = new Set();
+  const diasLeitura = new Set(), capsLidos = new Set();
+  let meuPlano = null, planosIgreja = [];
+  const LS = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  };
+  // Fila offline: o que não conseguiu ir para o servidor fica guardado e vai quando a internet voltar
+  const enfileirar = op => { const f = LS.get('bs-fila', []); f.push(op); LS.set('bs-fila', f.slice(-500)); };
+  async function enviarFila() {
+    if (!navigator.onLine || !uid || !membro) return;
+    const f = LS.get('bs-fila', []); if (!f.length) return;
+    const resto = [];
+    for (const op of f) {
+      let r = null;
+      try {
+        if (op.k === 'prog') r = op.feito ? await sb.from('progresso').upsert({ user_id: uid, igreja_id: membro.igreja_id, tipo: op.tipo, item: op.item, atualizado_em: op.em })
+          : await sb.from('progresso').delete().match({ user_id: uid, tipo: op.tipo, item: op.item });
+        else if (op.k === 'nota') r = await sb.from('anotacoes').upsert({ user_id: uid, chave: op.chave, texto: op.texto, atualizado_em: op.em });
+        else if (op.k === 'plano') r = op.parar ? await sb.from('planos_usuario').delete().eq('user_id', uid)
+          : await sb.from('planos_usuario').upsert({ user_id: uid, igreja_id: membro.igreja_id, plano: op.plano, dias: op.dias, inicio: op.inicio, atualizado_em: op.em });
+      } catch (e) { r = { error: e }; }
+      if (r && r.error) resto.push(op);
+    }
+    LS.set('bs-fila', resto);
+  }
+  window.addEventListener('online', () => enviarFila());
+  const salvarProgLocal = () => LS.set('bs-prog', [...[...lidos].map(i => ['topico', i]), ...[...capsLidos].map(i => ['cap', i]), ...[...semanasFeitas].map(i => ['semana', i])]);
   const diaLocal = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   function marcarDia() {
     const h = diaLocal(new Date()); diasLeitura.add(h);
@@ -59,15 +85,21 @@
     const convite = new URLSearchParams(location.search).get('convite');
     const { data: { session } } = await sb.auth.getSession();
     if (convite) return telaConvite(convite, session);
-    if (!session) return telaLogin();
+    if (!session) {
+      const c = LS.get('bs-membro', null);
+      if (c && !navigator.onLine) return entrar({ id: c.user_id });
+      return telaLogin();
+    }
     entrar(session.user);
   }
 
   async function entrar(user) {
     uid = user.id;
-    const { data: m, error } = await sb.from('membros').select('id,igreja_id,nome,papel').eq('user_id', uid).maybeSingle();
+    let { data: m, error } = await sb.from('membros').select('id,igreja_id,nome,papel').eq('user_id', uid).maybeSingle();
+    if (error) { const c = LS.get('bs-membro', null); if (c && c.user_id === uid) m = c; }
+    else if (m) LS.set('bs-membro', { ...m, user_id: uid });
     $('btSair').classList.remove('oculto');
-    if (error || !m) {
+    if (!m) {
       app.innerHTML = `<div class="auth"><div class="card"><h2>Conta sem cadastro</h2><p>Esta conta não está ligada a um cadastro ativo. Fale com o responsável pelo estudo.</p></div></div>`;
       return;
     }
@@ -81,12 +113,28 @@
         if (alvo && alvo !== sl) (citadoPor[alvo] ||= new Set()).add(sl);
       }
     }
-    sb.rpc('registrar_acesso').then(() => {});
-    const { data: prog } = await sb.from('progresso').select('tipo,item,atualizado_em');
-    (prog || []).forEach(r => { (r.tipo === 'topico' ? lidos : semanasFeitas).add(r.item); if (r.atualizado_em) diasLeitura.add(diaLocal(new Date(r.atualizado_em))); });
+    sb.rpc('registrar_acesso').then(() => {}, () => {});
+    const conj = t => t === 'topico' ? lidos : t === 'cap' ? capsLidos : semanasFeitas;
+    const { data: prog, error: eProg } = await sb.from('progresso').select('tipo,item,atualizado_em');
+    if (eProg) LS.get('bs-prog', []).forEach(([t, i]) => conj(t).add(i));
+    else { (prog || []).forEach(r => { conj(r.tipo).add(r.item); if (r.atualizado_em) diasLeitura.add(diaLocal(new Date(r.atualizado_em))); }); salvarProgLocal(); }
+    LS.get('bs-fila', []).filter(o => o.k === 'prog').forEach(o => o.feito ? conj(o.tipo).add(o.item) : conj(o.tipo).delete(o.item));
+    const [rPlano, rPlanos] = await Promise.all([
+      sb.from('planos_usuario').select('plano,dias,inicio').eq('user_id', uid).maybeSingle(),
+      sb.from('planos').select('id,titulo,descricao,itens,dias').eq('publicado', true).order('criado_em')
+    ]);
+    if (rPlano.error) meuPlano = LS.get('bs-meu-plano', null); else { meuPlano = rPlano.data || null; LS.set('bs-meu-plano', meuPlano); }
+    if (rPlanos.error) planosIgreja = LS.get('bs-planos', []); else { planosIgreja = rPlanos.data || []; LS.set('bs-planos', planosIgreja); }
+    const filaPlano = LS.get('bs-fila', []).filter(o => o.k === 'plano').pop();
+    if (filaPlano) meuPlano = filaPlano.parar ? null : { plano: filaPlano.plano, dias: filaPlano.dias, inicio: filaPlano.inicio };
+    enviarFila();
+    if (window.BS_BIBLIA) {
+      BS_BIBLIA.estaLido = k => capsLidos.has(k);
+      document.addEventListener('bs-cap', async e => { await marcar('cap', e.detail.chave, e.detail.lido); e.detail.depois(); const h = location.hash; if (h === '#plano' || h === '#biblia') rota(); });
+    }
     try { (JSON.parse(localStorage.getItem('bs-dias') || '[]')).forEach(d => diasLeitura.add(d)); } catch (e) {}
     $('navBaixo').classList.remove('oculto');
-    $('navBiblia').onclick = () => { let r = 'GEN.1'; try { r = localStorage.getItem('bs-cap') || r; } catch (e) {} const [c, n] = r.split('.'); window.BS_BIBLIA && BS_BIBLIA.abrir(c, +n || 1, 0, 0); };
+    ['lkBiblia', 'lkPlanos'].forEach(id => $(id) && $(id).classList.remove('oculto'));
     window.addEventListener('hashchange', rota);
     rota();
   }
@@ -168,7 +216,8 @@
     const h = decodeURIComponent(location.hash.slice(1)) || 'inicio';
     if (h.startsWith('t-')) trilha(h.slice(2));
     else if (h.startsWith('p-')) pagina(h.slice(2));
-    else if (h === 'plano') plano();
+    else if (h === 'plano') planos();
+    else if (h === 'biblia') bibliaTela();
     else if (h === 'explorar') explorar();
     else if (h === 'conta') conta();
     else inicio();
@@ -181,12 +230,17 @@
   const barra = (a, b, cls = '') => `<div class="barra ${cls}"><i style="width:${pct(a, b)}%"></i></div>`;
 
   async function marcar(tipo, item, feito) {
-    const set = tipo === 'topico' ? lidos : semanasFeitas;
+    const set = tipo === 'topico' ? lidos : tipo === 'cap' ? capsLidos : semanasFeitas;
     feito ? set.add(item) : set.delete(item);
-    const { error } = feito
-      ? await sb.from('progresso').upsert({ user_id: uid, igreja_id: membro.igreja_id, tipo, item, atualizado_em: new Date().toISOString() })
-      : await sb.from('progresso').delete().match({ user_id: uid, tipo, item });
-    if (error) { feito ? set.delete(item) : set.add(item); alert('Não foi possível salvar. Verifique sua internet.'); return false; }
+    if (feito) marcarDia();
+    salvarProgLocal();
+    const em = new Date().toISOString();
+    let r;
+    try {
+      r = feito ? await sb.from('progresso').upsert({ user_id: uid, igreja_id: membro.igreja_id, tipo, item, atualizado_em: em })
+        : await sb.from('progresso').delete().match({ user_id: uid, tipo, item });
+    } catch (e) { r = { error: e }; }
+    if (r.error) enfileirar({ k: 'prog', tipo, item, feito, em });
     return true;
   }
 
@@ -197,11 +251,15 @@
       clearTimeout(t);
       t = setTimeout(async () => {
         estado.textContent = 'Salvando…';
-        const { error } = await sb.from('anotacoes').upsert({ user_id: uid, chave, texto: el.value, atualizado_em: new Date().toISOString() });
-        estado.textContent = error ? '⚠️ Não foi possível salvar. Verifique sua internet.' : 'Salvo ✓';
+        const em = new Date().toISOString();
+        LS.set('bs-nota:' + chave, el.value);
+        let r; try { r = await sb.from('anotacoes').upsert({ user_id: uid, chave, texto: el.value, atualizado_em: em }); } catch (e) { r = { error: e }; }
+        if (r.error) { enfileirar({ k: 'nota', chave, texto: el.value, em }); estado.textContent = 'Salvo no aparelho ✓ (vai para a nuvem quando a internet voltar)'; }
+        else estado.textContent = 'Salvo ✓';
       }, 1200);
     });
   }
+
 
   // ---------------- telas ----------------
   function inicio() {
@@ -212,7 +270,7 @@
     let ultima = null; try { ultima = localStorage.getItem('bs-ultima'); } catch (e) {}
     const up = ultima && C.paginas[ultima], tUp = up && C.trilhas.find(x => x.paginas.includes(ultima));
     const nDias = Math.min(diasDaSemana(), 4);
-    const nSem = C.plano.semanas.length, feitas = C.plano.semanas.filter(s => semanasFeitas.has('jesus:' + s.n)).length;
+    const st = estadoPlano();
     const cam = C.trilhas.filter(t => !(t.ordem >= COMPLEMENTAR)), comp = C.trilhas.filter(t => t.ordem >= COMPLEMENTAR);
     const iProx = cam.findIndex(t => t.paginas.length && t.paginas.some(s => !lidos.has(s)));
     const tempoAtual = (() => { // ponto da linha do tempo mais adiantado já lido
@@ -228,24 +286,30 @@
         ${up ? `<a class="continuar" href="#p-${ultima}"><span><small>Continuar de onde parou</small><b>${esc(up.titulo)}${tUp ? ' · ' + esc(tUp.titulo) : ''}</b></span>${IC.seta}</a>`
           : (iProx >= 0 ? `<a class="continuar" href="#t-${cam[iProx].id}"><span><small>Comece por aqui</small><b>${esc(cam[iProx].titulo)}</b></span>${IC.seta}</a>` : '')}
       </section>
+      <div class="secao-t"><h2>${st ? 'Hoje no seu plano' : 'Plano de leitura'}</h2><a href="#plano">${st ? 'Ver plano' : 'Escolher'}</a></div>
+      ${st ? `<div class="caminho" id="hojePlano">${st.pend.length ? st.hoje.slice(0, 3).map(linhaItem).join('') : '<p class="mut">Plano concluído! 🎉 Escolha o próximo.</p>'}</div><p class="mut" style="margin:8px 0 0">${esc(st.pl.titulo)} · dia ${st.dia} de ${st.D}${st.atrasados > st.porDia ? ` · ${st.atrasados} atrasadas` : ''}</p>`
+        : `<a class="atalho" href="#plano"><span class="ico">${IC.cal}</span><span><b>Escolha um plano de leitura</b><small>A Bíblia em ordem, a Bíblia inteira, o Novo Testamento e mais</small></span></a>`}
       <div class="secao-t"><h2>Linha do tempo da Bíblia</h2></div>
       <div class="tempo">${LINHA_TEMPO.map(([t, alvo], i) => { const s = slugDoTempo(alvo);
         return s ? `<a href="#p-${s}" class="${i === tempoAtual ? 'atual' : ''}"><em>${i + 1}</em>${esc(t)}</a>` : `<span><em>${i + 1}</em>${esc(t)}<small>em breve</small></span>`; }).join('')}</div>
       <div class="secao-t"><h2>Seu caminho</h2></div>
       <p class="mut" style="margin:-4px 0 12px">Para aprender em ordem, siga os passos. Você pode abrir qualquer estudo quando quiser.</p>
       <div class="caminho">${cam.map((t, i) => {
+        const testa = typeof t.ordem === 'number' ? (t.ordem < 10 ? 'Antigo Testamento' : 'Novo Testamento') : '';
+        const rotT = testa && (i === 0 || (typeof cam[i - 1].ordem === 'number' && (cam[i - 1].ordem < 10) !== (t.ordem < 10))) ? `<p class="testamento">${testa}</p>` : '';
         const n = t.paginas.filter(s => lidos.has(s)).length, tot = t.paginas.length, feito = tot && n === tot, prox = i === iProx;
         const rot = feito ? `Passo ${i + 1} · Concluído` : prox ? 'Seu próximo passo' : `Passo ${i + 1} · ${tot} ${tot === 1 ? 'página' : 'páginas'}`;
-        return `<a class="passo2${feito ? ' feito' : ''}${prox ? ' prox' : ''}" href="#t-${t.id}"><span class="l"><span class="n">${feito ? IC.ok : i + 1}</span><span class="t"><small>${rot}</small><b>${esc(t.titulo)}</b></span>${!feito && n ? `<span class="q">${n}/${tot}</span>` : ''}</span>${prox && n ? barra(n, tot) : ''}</a>`;
+        return rotT + `<a class="passo2${feito ? ' feito' : ''}${prox ? ' prox' : ''}" href="#t-${t.id}"><span class="l"><span class="n">${feito ? IC.ok : i + 1}</span><span class="t"><small>${rot}</small><b>${esc(t.titulo)}</b></span>${!feito && n ? `<span class="q">${n}/${tot}</span>` : ''}</span>${prox && n ? barra(n, tot) : ''}</a>`;
       }).join('')}</div>
       ${comp.length ? `<div class="secao-t"><h2>Para estudar junto</h2></div><p class="mut" style="margin:-4px 0 12px">Estes estudos atravessam toda a Bíblia. Leia junto com o caminho.</p>
         <div class="grade">${comp.map(t => { const n = t.paginas.filter(s => lidos.has(s)).length;
           return `<a class="card trilha" style="text-decoration:none;color:inherit" href="#t-${t.id}"><h3>${esc(t.titulo)}</h3><p>${esc(t.descricao)}</p>${barra(n, t.paginas.length)}<p class="mut" style="margin:6px 0 0">${n} de ${t.paginas.length} lidas</p></a>`; }).join('')}</div>` : ''}
       <div class="secao-t"><h2>Mais</h2></div>
       <div class="atalhos">
-        <a class="atalho" href="#plano"><span class="ico">${IC.cal}</span><span><b>${esc(C.plano.titulo)}</b><small>${feitas} de ${nSem} semanas</small></span></a>
+        <a class="atalho" href="#biblia"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg></span><span><b>Bíblia</b><small>Os 66 livros, capítulo por capítulo</small></span></a>
         <a class="atalho" href="#explorar"><span class="ico">${IC.lupa}</span><span><b>Explorar</b><small>Pessoas, temas e lugares ligados entre si</small></span></a>
       </div>`;
+    ligarCaps(app);
   }
 
 
@@ -318,39 +382,126 @@
     };
     const nota = $('nota'), est = $('notaEstado');
     nota.disabled = true; est.textContent = 'Carregando…';
-    const { data } = await sb.from('anotacoes').select('texto').eq('chave', 'pagina:' + sl).maybeSingle();
+    const { data, error: eNota } = await sb.from('anotacoes').select('texto').eq('chave', 'pagina:' + sl).maybeSingle();
     if (location.hash !== '#p-' + sl) return;
-    nota.value = data ? data.texto : ''; nota.disabled = false; est.textContent = '';
+    nota.value = eNota ? LS.get('bs-nota:pagina:' + sl, '') : (data ? data.texto : ''); nota.disabled = false; est.textContent = '';
     autosave(nota, 'pagina:' + sl, est);
   }
 
-  async function plano() {
-    const P = C.plano;
-    app.innerHTML = `<p><a href="#inicio">← Início</a></p><h1>📅 ${esc(P.titulo)}</h1>
-      <p class="mut">Marque cada semana ao concluir. Use o espaço de anotações para registrar o que Deus for falando.</p>
-      <div id="semanas">${P.semanas.map(s => {
-        const f = semanasFeitas.has('jesus:' + s.n);
-        return `<div class="semana ${f ? 'feita' : ''}" id="sem${s.n}"><header>
-          <input type="checkbox" data-n="${s.n}" ${f ? 'checked' : ''} aria-label="Semana ${s.n} concluída">
-          <div><h3>Semana ${s.n}: ${esc(s.titulo)}</h3><p class="mut" style="margin:4px 0 0">📖 ${esc(s.leitura)}</p></div></header>
-          <ul>${s.perguntas.map(q => `<li>${esc(q)}</li>`).join('')}</ul>
-          <details><summary>📝 Minhas anotações da semana</summary>
-            <textarea data-chave="semana:${s.n}" placeholder="O que Deus falou comigo nesta semana…"></textarea><div class="estado"></div></details>
-        </div>`;
-      }).join('')}</div>
-      <div class="conteudo">${markdown(P.rodape, C.alias)}</div>`;
-    app.querySelectorAll('.semana input[type=checkbox]').forEach(cb => cb.onchange = async () => {
-      const ok = await marcar('semana', 'jesus:' + cb.dataset.n, cb.checked);
-      if (!ok) cb.checked = !cb.checked;
-      $('sem' + cb.dataset.n).classList.toggle('feita', cb.checked);
+  // ---------------- planos de leitura (gerados a partir do conteúdo) ----------------
+  const DIA = 864e5;
+  const hojeISO = () => diaLocal(new Date());
+  const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / DIA);
+  const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return diaLocal(d); };
+  const dataBR = iso => new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
+  const feitoItem = it => it.t === 'p' ? lidos.has(it.v) : capsLidos.has(it.v);
+  const ritmoTxt = d => d % 30 === 0 && d >= 60 ? (d / 30) + ' meses' : d === 30 || d === 31 ? '1 mês' : d % 7 === 0 ? (d / 7) + ' semanas' : d + ' dias';
+
+  function catalogo() {
+    const B = window.BS_BIBLIA, pub = s => C.paginas[s] && C.paginas[s].publicado !== false;
+    const capsDe = cods => cods.flatMap(c => Array.from({ length: B.INFO[c].k }, (_, i) => ({ t: 'c', v: c + '.' + (i + 1) })));
+    const cods = B.LIVROS.map(l => l[0]);
+    const cam = C.trilhas.filter(t => !(t.ordem >= COMPLEMENTAR));
+    const sal = capsDe(['PSA']), prov = capsDe(['PRO']), sp = [];
+    for (let i = 0, j = 0; i < sal.length || j < prov.length;) { for (let k = 0; k < 5 && i < sal.length; k++) sp.push(sal[i++]); if (j < prov.length) sp.push(prov[j++]); }
+    const lista = [];
+    planosIgreja.forEach(p => lista.push({ id: 'igreja:' + p.id, grupo: 'igreja', titulo: p.titulo, desc: p.descricao,
+      itens: (p.itens || []).filter(it => it.t === 'c' ? B.INFO[String(it.v).split('.')[0]] : pub(it.v)), ritmos: [p.dias] }));
+    lista.push({ id: 'auto:estudos', grupo: 'estudo', titulo: 'A Bíblia em ordem (estudos)', desc: 'Todas as páginas do caminho, da Criação à Igreja, na ordem da história.',
+      itens: cam.flatMap(t => t.paginas).filter(pub).map(v => ({ t: 'p', v })), ritmos: [90, 180, 365] });
+    C.trilhas.forEach(t => { const its = t.paginas.filter(pub).map(v => ({ t: 'p', v }));
+      if (its.length) lista.push({ id: 'auto:t:' + t.id, grupo: 'trilha', titulo: t.titulo, desc: t.descricao, itens: its, ritmos: [14, 28, 56] }); });
+    lista.push({ id: 'auto:biblia', grupo: 'leitura', titulo: 'Ler a Bíblia inteira', desc: 'Os 1.189 capítulos, de Gênesis a Apocalipse, na ordem dos livros.', itens: capsDe(cods), ritmos: [90, 180, 365] });
+    lista.push({ id: 'auto:nt', grupo: 'leitura', titulo: 'Novo Testamento', desc: 'Os 260 capítulos, de Mateus a Apocalipse.', itens: capsDe(cods.slice(39)), ritmos: [30, 90, 180] });
+    lista.push({ id: 'auto:sp', grupo: 'leitura', titulo: 'Salmos e Provérbios', desc: 'Cinco salmos e um provérbio, alternados, para orar e viver com sabedoria.', itens: sp, ritmos: [31, 181] });
+    return lista;
+  }
+  function estadoPlano() {
+    if (!meuPlano) return null;
+    const pl = catalogo().find(x => x.id === meuPlano.plano);
+    if (!pl || !pl.itens.length) return null;
+    const n = pl.itens.length, D = meuPlano.dias;
+    const dia = Math.min(Math.max(diasEntre(meuPlano.inicio, hojeISO()) + 1, 1), D);
+    const esperado = Math.ceil(dia * n / D), porDia = Math.max(1, Math.ceil(n / D));
+    const feitos = pl.itens.filter(feitoItem).length;
+    const pend = pl.itens.map((it, i) => ({ ...it, i })).filter(it => !feitoItem(it));
+    const atrasados = pend.filter(it => it.i < Math.ceil((dia - 1) * n / D)).length;
+    const hoje = pend.filter(it => it.i < esperado).slice(0, porDia);
+    return { pl, n, D, dia, esperado, porDia, feitos, pend, atrasados, hoje: hoje.length ? hoje : pend.slice(0, porDia), fim: somaDias(meuPlano.inicio, D - 1) };
+  }
+  const nomeItem = it => it.t === 'p' ? (C.paginas[it.v] ? C.paginas[it.v].titulo : it.v) : BS_BIBLIA.nomeCap(it.v);
+  const linhaItem = it => {
+    const f = feitoItem(it);
+    return it.t === 'p'
+      ? `<a class="passo2${f ? ' feito' : ''}" href="#p-${it.v}"><span class="l"><span class="n">${f ? IC.ok : '•'}</span><span class="t"><small>Estudo</small><b>${esc(nomeItem(it))}</b></span>${IC.seta}</span></a>`
+      : `<button type="button" class="passo2${f ? ' feito' : ''}" data-cap="${it.v}" style="width:100%;text-align:left;cursor:pointer;font:inherit"><span class="l"><span class="n">${f ? IC.ok : '•'}</span><span class="t"><small>Leitura bíblica</small><b>${esc(nomeItem(it))}</b></span>${IC.seta}</span></button>`;
+  };
+  const ligarCaps = el => el.querySelectorAll('[data-cap]').forEach(b => b.onclick = () => { const [c, n] = b.dataset.cap.split('.'); BS_BIBLIA.abrir(c, +n, 0, 0); });
+
+  function escolherPlano(id, dias) {
+    const inicio = hojeISO(), em = new Date().toISOString();
+    meuPlano = { plano: id, dias, inicio }; LS.set('bs-meu-plano', meuPlano);
+    sb.from('planos_usuario').upsert({ user_id: uid, igreja_id: membro.igreja_id, plano: id, dias, inicio, atualizado_em: em })
+      .then(r => { if (r.error) enfileirar({ k: 'plano', plano: id, dias, inicio, em }); }, () => enfileirar({ k: 'plano', plano: id, dias, inicio, em }));
+  }
+  function pararPlano() {
+    meuPlano = null; LS.set('bs-meu-plano', null);
+    sb.from('planos_usuario').delete().eq('user_id', uid).then(r => { if (r.error) enfileirar({ k: 'plano', parar: true }); }, () => enfileirar({ k: 'plano', parar: true }));
+  }
+
+  function planos() {
+    const st = estadoPlano(), cat = catalogo();
+    const grupo = (g, tit, sub) => { const its = cat.filter(x => x.grupo === g); if (!its.length) return '';
+      return `<div class="secao-t"><h2>${tit}</h2></div>${sub ? `<p class="mut" style="margin:-4px 0 12px">${sub}</p>` : ''}<div class="caminho">${its.map(x => `
+        <div class="passo2"><span class="t"><b>${esc(x.titulo)}</b><small style="margin-top:2px">${esc(x.desc || '')} · ${x.itens.length} ${x.grupo === 'leitura' ? 'capítulos' : 'leituras'}</small></span>
+          <span class="linha-acoes">${x.ritmos.map(d => `<button class="btn peq${meuPlano && meuPlano.plano === x.id && meuPlano.dias === d ? ' pri' : ''}" data-plano="${esc(x.id)}" data-dias="${d}">${ritmoTxt(d)} · ${Math.max(1, Math.ceil(x.itens.length / d))}/dia</button>`).join('')}</span></div>`).join('')}</div>`; };
+    app.innerHTML = `<div class="pg-topo"><a class="voltar" href="#inicio" aria-label="Voltar">${IC.volta}</a><span class="onde">Planos de leitura</span><span style="width:44px"></span></div>
+      ${st ? `<section class="semanal">
+        <div class="topo2"><div><p class="rot">SEU PLANO</p><p class="num">${esc(st.pl.titulo)}</p></div></div>
+        <div class="barra ouro" style="background:#2C3B52"><i style="width:${pct(st.feitos, st.n)}%"></i></div>
+        <p class="dica">Dia ${st.dia} de ${st.D} · ${st.feitos} de ${st.n} concluídas · término previsto em ${dataBR(st.fim)}</p>
+      </section>
+      ${st.atrasados > st.porDia ? `<div class="card" style="margin-bottom:14px;border-color:#F3DFA6;background:#FFF8EA"><b>Você tem ${st.atrasados} leituras atrasadas.</b> Tudo bem! Continue de onde parou, ou recomece o plano a partir de hoje sem perder o que já leu.
+        <div class="linha-acoes" style="margin-top:10px"><button class="btn peq" id="plRecomecar">Recomeçar a partir de hoje</button></div></div>` : ''}
+      <div class="secao-t"><h2>${st.pend.length ? 'Para hoje' : 'Plano concluído! 🎉'}</h2></div>
+      <div class="caminho" id="plHoje">${st.hoje.map(linhaItem).join('')}</div>
+      <div class="linha-acoes" style="margin-top:14px"><button class="btn peq" id="plParar">Parar este plano</button></div>`
+      : `<section class="semanal"><p class="rot">PLANOS DE LEITURA</p><p class="num">Escolha um plano e o seu ritmo</p><p class="dica">O app divide a leitura pelos dias e mostra o que ler a cada dia. Se atrasar, é só continuar.</p></section>`}
+      ${grupo('igreja', 'Planos da sua igreja', '')}
+      ${grupo('estudo', 'A Bíblia em ordem', 'Os estudos do app, na ordem da história.')}
+      ${grupo('leitura', 'Leitura da Bíblia', 'O texto bíblico, capítulo por capítulo. Marque cada capítulo como lido no leitor.')}
+      ${grupo('trilha', 'Uma trilha por vez', '')}`;
+    ligarCaps(app);
+    app.querySelectorAll('[data-plano]').forEach(b => b.onclick = () => {
+      if (meuPlano && !confirm('Trocar de plano? O que você já leu continua marcado.')) return;
+      escolherPlano(b.dataset.plano, +b.dataset.dias); planos(); window.scrollTo(0, 0);
     });
-    const { data } = await sb.from('anotacoes').select('chave,texto').like('chave', 'semana:%');
-    const mapa = Object.fromEntries((data || []).map(r => [r.chave, r.texto]));
-    app.querySelectorAll('textarea[data-chave]').forEach(ta => {
-      ta.value = mapa[ta.dataset.chave] || '';
-      if (ta.value) ta.closest('details').open = true;
-      autosave(ta, ta.dataset.chave, ta.nextElementSibling);
-    });
+    if ($('plParar')) $('plParar').onclick = () => { if (confirm('Parar este plano? O que você já leu continua marcado.')) { pararPlano(); planos(); } };
+    if ($('plRecomecar')) $('plRecomecar').onclick = () => {
+      const inicio = somaDias(hojeISO(), -Math.floor(st.feitos * st.D / st.n)), em = new Date().toISOString();
+      meuPlano = { ...meuPlano, inicio }; LS.set('bs-meu-plano', meuPlano);
+      sb.from('planos_usuario').upsert({ user_id: uid, igreja_id: membro.igreja_id, plano: meuPlano.plano, dias: meuPlano.dias, inicio, atualizado_em: em })
+        .then(r => { if (r.error) enfileirar({ k: 'plano', ...meuPlano, em }); }, () => enfileirar({ k: 'plano', ...meuPlano, em }));
+      planos();
+    };
+  }
+
+  // ---------------- Bíblia: livros e capítulos ----------------
+  let livroAberto = null;
+  function bibliaTela() {
+    const B = window.BS_BIBLIA; if (!B) { app.innerHTML = '<p>Leitor indisponível.</p>'; return; }
+    let ult = null; try { ult = localStorage.getItem('bs-cap'); } catch (e) {}
+    const bloco = (tit, livros) => `<div class="secao-t"><h2>${tit}</h2></div><div class="livros">${livros.map(([c, n, k]) => {
+      const lid = Array.from({ length: k }, (_, i) => c + '.' + (i + 1)).filter(x => capsLidos.has(x)).length;
+      return `<button type="button" class="livro${livroAberto === c ? ' aberto' : ''}${lid === k ? ' completo' : ''}" data-livro="${c}"><b>${esc(n)}</b><small>${lid ? lid + '/' : ''}${k} cap.</small></button>
+        ${livroAberto === c ? `<div class="caps">${Array.from({ length: k }, (_, i) => `<button type="button" class="${capsLidos.has(c + '.' + (i + 1)) ? 'lido' : ''}" data-cap="${c}.${i + 1}" aria-label="${esc(n)} ${i + 1}">${i + 1}</button>`).join('')}</div>` : ''}`;
+    }).join('')}</div>`;
+    app.innerHTML = `<div class="pg-topo"><a class="voltar" href="#inicio" aria-label="Voltar">${IC.volta}</a><span class="onde">Bíblia · Bíblia Livre</span><span style="width:44px"></span></div>
+      ${ult ? `<a class="continuar" style="border:1px solid var(--lin);margin-bottom:8px" href="#biblia" id="contLer"><span><small>Continuar lendo</small><b>${esc(B.nomeCap(ult))}</b></span>${IC.seta}</a>` : ''}
+      ${bloco('Antigo Testamento', B.LIVROS.slice(0, 39))}${bloco('Novo Testamento', B.LIVROS.slice(39))}`;
+    if ($('contLer')) $('contLer').onclick = e => { e.preventDefault(); const [c, n] = ult.split('.'); B.abrir(c, +n, 0, 0); };
+    app.querySelectorAll('[data-livro]').forEach(b => b.onclick = () => { livroAberto = livroAberto === b.dataset.livro ? null : b.dataset.livro; const y = scrollY; bibliaTela(); scrollTo(0, y); });
+    ligarCaps(app);
   }
 
   function conta() {

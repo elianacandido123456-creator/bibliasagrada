@@ -156,7 +156,8 @@
   // Busca no banco (com cache local por versão). Se o banco ainda estiver vazio, usa o arquivo.
   async function carregarConteudo(forcar) {
     const { data: versao, error } = await sb.rpc('conteudo_versao');
-    if (error) return carregarArquivo();
+    const doCache = () => { try { const c = JSON.parse(localStorage.getItem('bs-conteudo') || 'null'); return c && c.c; } catch (e) { return null; } };
+    if (error) return doCache() || carregarArquivo();
     if (!forcar) {
       try { const c = JSON.parse(localStorage.getItem('bs-conteudo') || 'null'); if (c && c.v === versao + '|2') return c.c; } catch (e) {}
     }
@@ -166,7 +167,8 @@
       sb.from('conteudo_semanas').select('*'),
       sb.from('conteudo_config').select('*')
     ]);
-    if (t.error || p.error || !t.data.length) return carregarArquivo();
+    if (t.error || p.error) return doCache() || carregarArquivo();
+    if (!t.data.length) return carregarArquivo();
     const conteudo = montarConteudo(t.data, p.data, s.data || [], cfg.data || []);
     try { localStorage.setItem('bs-conteudo', JSON.stringify({ v: versao + '|2', c: conteudo })); } catch (e) {}
     return conteudo;

@@ -60,8 +60,11 @@
     try { localStorage.setItem('bs-cap', cod + '.' + c); } catch (e) {}
     modal = document.createElement('div');
     modal.className = 'modal biblia-modal';
-    modal.innerHTML = `<div class="card leitor"><div class="leitor-topo"><button class="btn peq" data-nav="-1" aria-label="Capítulo anterior">◀</button><h3>${esc(inf.n)} ${c}</h3><button class="btn peq" data-nav="1" aria-label="Próximo capítulo">▶</button><button class="btn peq" data-fechar aria-label="Fechar">✕</button></div><div class="leitor-texto"><p class="mut">Carregando…</p></div><div class="leitor-rodape"><p class="mut">📖 Abra também a sua Bíblia e leia o capítulo completo.</p><a class="btn" target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}${v1 ? '.' + v1 + (v2 && v2 !== v1 ? '-' + v2 : '') : ''}.ARC">Ler em outra versão (online)</a><p class="credito">${CREDITO}</p></div></div>`;
+    modal.innerHTML = `<div class="card leitor"><div class="leitor-topo"><button class="btn peq" data-nav="-1" aria-label="Capítulo anterior">◀</button><h3>${esc(inf.n)} ${c}</h3><button class="btn peq" data-nav="1" aria-label="Próximo capítulo">▶</button><button class="btn peq" data-fechar aria-label="Fechar">✕</button></div><div class="leitor-texto"><p class="mut">Carregando…</p></div><div class="leitor-rodape"><button type="button" class="btn" id="capLido"></button><p class="mut">📖 Abra também a sua Bíblia e leia o capítulo completo.</p><a class="btn" target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}${v1 ? '.' + v1 + (v2 && v2 !== v1 ? '-' + v2 : '') : ''}.ARC">Ler em outra versão (online)</a><p class="credito">${CREDITO}</p></div></div>`;
     document.body.appendChild(modal);
+    const bLido = modal.querySelector('#capLido'), chave = cod + '.' + c;
+    const pintar = () => { const l = estaLido(chave); bLido.className = 'btn ' + (l ? 'ok' : 'pri'); bLido.textContent = l ? '✓ Capítulo lido' : 'Marcar capítulo como lido'; };
+    if (!window.BS_BIBLIA.estaLido) bLido.remove(); else { pintar(); bLido.onclick = () => { document.dispatchEvent(new CustomEvent('bs-cap', { detail: { chave, lido: !estaLido(chave), depois: pintar } })); }; }
     document.addEventListener('keydown', tecla);
     modal.addEventListener('click', e => {
       if (e.target === modal || e.target.closest('[data-fechar]')) return fechar();
@@ -93,5 +96,20 @@
   // Guarda os livros já abertos para leitura offline
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
-  window.BS_BIBLIA = { linkar, abrir, LIVROS, inicio: () => { secao = null; }, cabecalho };
+  const estaLido = k => !!(window.BS_BIBLIA.estaLido && window.BS_BIBLIA.estaLido(k));
+  // "João 3; Salmos 1-10; Rute" → ['JHN.3', 'PSA.1', ..., 'RUT.1'...]
+  function capitulos(texto) {
+    const out = [], erros = [];
+    String(texto || '').split(/[;\n]+/).map(x => x.trim()).filter(Boolean).forEach(parte => {
+      const m = parte.match(new RegExp(`^(${nomesRe})(?:\\s+(\\d{1,3})(?:\\s*[-–]\\s*(\\d{1,3}))?)?$`, 'i'));
+      const nome = m && Object.keys(NOMES).find(n => n.toLowerCase() === m[1].replace(/\s+/g, ' ').toLowerCase());
+      if (!nome) { erros.push(parte); return; }
+      const cod = NOMES[nome], k = INFO[cod].k, a = m[2] ? +m[2] : 1, b = m[3] ? +m[3] : (m[2] ? a : k);
+      if (a < 1 || b > k || a > b) { erros.push(parte); return; }
+      for (let c = a; c <= b; c++) out.push(cod + '.' + c);
+    });
+    return { caps: out, erros };
+  }
+  const nomeCap = k => { const [c, n] = k.split('.'); return (INFO[c] ? INFO[c].n : c) + ' ' + n; };
+  window.BS_BIBLIA = { linkar, abrir, LIVROS, INFO, capitulos, nomeCap, inicio: () => { secao = null; }, cabecalho };
 })();

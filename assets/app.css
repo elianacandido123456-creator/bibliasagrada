@@ -246,3 +246,19 @@ a.ref{color:var(--az);font-weight:600}
 .item.lido .dot{background:var(--okc);border-color:var(--ok);color:var(--ok)}
 .dot{border-color:var(--az)}
 .semana,.nota{border-radius:20px;background:#fff}
+/* Antigo/Novo Testamento, Bíblia e planos */
+.testamento{margin:10px 0 0;font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#8A96A8}
+.testamento:first-child{margin-top:0}
+button.passo2{border:1px solid var(--lin);background:#fff;color:var(--ink)}
+.passo2 .t small{line-height:1.4}
+.livros{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.livro{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;min-height:56px;padding:10px 14px;border-radius:14px;border:1px solid var(--lin);background:#fff;color:var(--ink);font:inherit;cursor:pointer}
+.livro b{font-size:15px}.livro small{font-size:12px;color:var(--mut)}
+.livro:hover,.livro.aberto{border-color:var(--az)}
+.livro.completo{background:var(--okc);border-color:#BFE3CD}
+.caps{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:6px;padding:10px;background:#fff;border:1px solid var(--lin);border-radius:16px}
+.caps button{min-height:44px;border-radius:12px;border:1px solid var(--lin);background:var(--bg);font:600 15px Inter,system-ui,sans-serif;color:var(--ink);cursor:pointer}
+.caps button:hover{border-color:var(--az)}
+.caps button.lido{background:var(--okc);border-color:#BFE3CD;color:var(--ok)}
+#capLido{width:100%}
+@media(max-width:760px){#lkBiblia,#lkPlanos{display:none!important}}
