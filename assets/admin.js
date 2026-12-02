@@ -3,7 +3,7 @@
   const { sb, esc, telefoneLimpo, telefoneFormatado, diasDesde, quando, carregarConteudo } = BS;
   const app = document.getElementById('app');
   const $ = id => document.getElementById(id);
-  let C, eu, membros = [], modelos = [], filtro = { q: '', tipo: 'todos' };
+  let C, eu, membros = [], modelos = [], filtro = { q: '', tipo: 'todos' }, souSuper = false, aba = 'membros';
   const BASE = location.href.replace(/admin\.html.*$/, '').replace(/[#?].*$/, '');
   const linkConvite = tok => BASE + 'index.html?convite=' + tok;
   const zap = (tel, txt) => 'https://wa.me/' + tel + '?text=' + encodeURIComponent(txt);
@@ -22,6 +22,8 @@
     const { data: m } = await sb.from('membros').select('id,igreja_id,nome,papel').eq('user_id', session.user.id).maybeSingle();
     if (!m || m.papel !== 'admin') { app.innerHTML = '<div class="card"><h2>Acesso restrito</h2><p>Esta área é apenas para administradores.</p><p><a href="index.html">Voltar ao estudo</a></p></div>'; return; }
     eu = m;
+    const { data: sa } = await sb.from('superadmins').select('user_id').eq('user_id', session.user.id).maybeSingle();
+    souSuper = !!sa;
     try { C = await carregarConteudo(); } catch (e) { C = { paginas: {}, plano: { semanas: [] } }; }
     await Promise.all([carregarMembros(), carregarModelos()]);
     render();
@@ -41,11 +43,25 @@
   const totSem = () => C.plano.semanas.length;
   const parado = r => r.ativado && (diasDesde(r.ultima_atividade || r.ultimo_acesso) ?? 999) >= 7;
 
+  function abas() {
+    return souSuper ? `<div class="linha-acoes" style="margin-bottom:8px">
+      <button class="btn ${aba === 'membros' ? 'pri' : ''}" data-aba="membros">👥 Membros</button>
+      <button class="btn ${aba === 'conteudo' ? 'pri' : ''}" data-aba="conteudo">📚 Conteúdo</button></div>` : '';
+  }
+  function ligarAbas() {
+    app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; render(); });
+  }
+
   function render() {
+    if (aba === 'conteudo' && souSuper) {
+      app.innerHTML = abas() + '<div id="editor"></div>'; ligarAbas();
+      window.BS_EDITOR.abrir($('editor'), { esc, abrirModal, fecharModal, alertaRapido });
+      return;
+    }
     const ativos = membros.filter(r => r.ativado).length;
     const pend = membros.length - ativos;
     const par = membros.filter(parado).length;
-    app.innerHTML = `
+    app.innerHTML = abas() + `
       <h1>Olá, ${esc(eu.nome.split(' ')[0])}</h1>
       <div class="resumo">
         <div class="card"><b>${membros.length}</b>membros</div>
@@ -75,6 +91,7 @@
       <p class="mut">Use <b>{nome}</b>, <b>{link}</b> e <b>{semana}</b> no texto: eles são trocados automaticamente para cada pessoa.</p>
       <div id="modelos"></div>
       <button class="btn" id="btNovoModelo">+ Nova mensagem</button>`;
+    ligarAbas();
     $('fNovo').onsubmit = cadastrar;
     $('fq').oninput = e => { filtro.q = e.target.value; tabela(); };
     $('ft').onchange = e => { filtro.tipo = e.target.value; tabela(); };
@@ -105,6 +122,7 @@
           <td><div class="linha-acoes">
             <button class="btn zap peq" data-acao="msg" data-id="${r.membro_id}">💬 WhatsApp</button>
             ${!r.ativado ? `<button class="btn peq" data-acao="copiar" data-id="${r.membro_id}">Copiar link</button><button class="btn peq" data-acao="novolink" data-id="${r.membro_id}">Novo link</button>` : ''}
+ ${r.ativado ? `<button class="btn peq" data-acao="senha" data-id="${r.membro_id}">Nova senha</button>` : ''}
             <button class="btn peq" data-acao="editar" data-id="${r.membro_id}">Editar</button>
             ${r.membro_id !== eu.id ? `<button class="btn peq" data-acao="remover" data-id="${r.membro_id}">Remover</button>` : ''}
           </div></td></tr>`;
@@ -137,6 +155,25 @@
       const { error } = await sb.rpc('gerar_novo_convite', { p_membro: r.membro_id });
       if (error) return alert(error.message);
       await carregarMembros(); tabela(); alertaRapido('Novo link gerado. O link anterior não funciona mais.');
+    }
+    if (tipo === 'senha') {
+      const alfa = 'abcdefghjkmnpqrstuvwxyz23456789';
+      const nova = Array.from(crypto.getRandomValues(new Uint32Array(8)), x => alfa[x % alfa.length]).join('');
+      abrirModal(`<h2 style="margin-top:0">Nova senha para ${esc(r.nome)}</h2>
+        <p>Use quando a pessoa esqueceu a senha. A senha atual deixa de funcionar e passa a ser:</p>
+        <p style="font-size:26px;font-weight:700;letter-spacing:2px;text-align:center;background:var(--azc);border-radius:12px;padding:12px">${nova}</p>
+        <p class="mut">Depois de entrar, a pessoa pode trocar em <b>Conta → Trocar senha</b>.</p><p class="erro" id="pErro"></p>
+        <div class="linha-acoes"><button class="btn pri" id="pSim">Confirmar nova senha</button><button class="btn" data-fechar>Cancelar</button></div>`);
+      $('pSim').onclick = async () => {
+        $('pSim').disabled = true;
+        const { data, error } = await sb.functions.invoke('admin-redefinir-senha', { body: { membro_id: r.membro_id, nova_senha: nova } });
+        let msg = error ? (error.message || 'Erro') : (data && data.error);
+        if (error && error.context && error.context.json) { try { msg = (await error.context.json()).error || msg; } catch (e) {} }
+        if (msg) { $('pSim').disabled = false; return ($('pErro').textContent = 'Não foi possível: ' + msg); }
+        const txt = `Olá, ${r.nome.split(' ')[0]}! Sua nova senha do estudo bíblico é: ${nova}\nEntre em ${BASE}index.html com seu telefone e essa senha. Depois, se quiser, troque em Conta → Trocar senha.`;
+        abrirModal(`<h2 style="margin-top:0">✓ Senha alterada</h2><p>Nova senha de ${esc(r.nome)}: <b style="font-size:20px">${nova}</b></p>
+          <div class="linha-acoes"><a class="btn zap" target="_blank" rel="noopener" href="${esc(zap(r.telefone, txt))}">💬 Enviar pelo WhatsApp</a><button class="btn" data-fechar>Fechar</button></div>`);
+      };
     }
     if (tipo === 'editar') {
       abrirModal(`<h2 style="margin-top:0">Editar membro</h2>

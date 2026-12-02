@@ -101,4 +101,5 @@ table.adm th,table.adm td{padding:10px 8px;border-bottom:1px solid var(--lin);ve
   table.adm td{border:0;padding:3px 0}
   table.adm td[data-l]::before{content:attr(data-l) ": ";font-weight:700;color:var(--mut)}
 }
+@media(max-width:480px){#fMenos,#fMais{display:none}.topo{gap:6px}.topo .marca{font-size:17px}}
 @media(prefers-reduced-motion:reduce){.barra i{transition:none}}

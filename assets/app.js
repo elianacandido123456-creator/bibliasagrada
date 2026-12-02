@@ -1,6 +1,6 @@
 // Página do aluno: login, primeiro acesso, estudo, progresso e anotações
 (function () {
-  const { sb, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, mudarFonte, carregarConteudo } = BS;
+  const { sb, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, mudarFonte, carregarConteudo, lembrar, setLembrar } = BS;
   const app = document.getElementById('app');
   const $ = id => document.getElementById(id);
   let C = null, membro = null, uid = null;
@@ -9,7 +9,11 @@
 
   $('fMenos').onclick = () => mudarFonte(-1);
   $('fMais').onclick = () => mudarFonte(1);
-  $('btSair').onclick = async () => { await sb.auth.signOut(); location.href = location.pathname; };
+  $('btSair').onclick = async () => {
+    if (!confirm('Deseja sair? Para entrar de novo será preciso digitar telefone e senha.')) return;
+    await sb.auth.signOut(); location.href = location.pathname;
+  };
+  const caixaLembrar = () => `<label style="display:flex;gap:10px;align-items:center;font-weight:400;margin:14px 0 4px"><input type="checkbox" id="lembrar" ${lembrar() ? 'checked' : ''} style="width:22px;height:22px;accent-color:var(--az)"> Manter-me conectado neste aparelho</label>`;
 
   const LINHA_TEMPO = [
     ['Criação', 'a-criacao'], ['A queda', 'adao-e-eva'], ['Dilúvio', 'noe'], ['Babel', 'a-torre-de-babel'],
@@ -22,13 +26,6 @@
 
   // ---------------- início ----------------
   async function init() {
-    try { C = await carregarConteudo(); } catch (e) { app.innerHTML = `<p class="erro">${esc(e.message)}</p>`; return; }
-    for (const [sl, p] of Object.entries(C.paginas)) {
-      for (const m of p.md.matchAll(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g)) {
-        const alvo = C.alias[norm(m[1])];
-        if (alvo && alvo !== sl) (citadoPor[alvo] ||= new Set()).add(sl);
-      }
-    }
     const convite = new URLSearchParams(location.search).get('convite');
     const { data: { session } } = await sb.auth.getSession();
     if (convite) return telaConvite(convite, session);
@@ -46,6 +43,14 @@
     }
     membro = m;
     if (m.papel === 'admin') $('btAdmin').classList.remove('oculto');
+    $('btConta').classList.remove('oculto');
+    try { C = await carregarConteudo(); } catch (e) { app.innerHTML = `<p class="erro">${esc(e.message)}</p>`; return; }
+    for (const [sl, p] of Object.entries(C.paginas)) {
+      for (const mm of p.md.matchAll(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g)) {
+        const alvo = C.alias[norm(mm[1])];
+        if (alvo && alvo !== sl) (citadoPor[alvo] ||= new Set()).add(sl);
+      }
+    }
     sb.rpc('registrar_acesso').then(() => {});
     const { data: prog } = await sb.from('progresso').select('tipo,item');
     (prog || []).forEach(r => (r.tipo === 'topico' ? lidos : semanasFeitas).add(r.item));
@@ -60,6 +65,7 @@
       <form id="fLogin">
         <label for="lTel">Telefone com DDD</label><input id="lTel" inputmode="tel" autocomplete="username" placeholder="(21) 99999-9999" required>
         <label for="lSenha">Senha</label><input id="lSenha" type="password" autocomplete="current-password" required>
+        ${caixaLembrar()}
         <p class="erro" id="lErro">${esc(msg || '')}</p>
         <button class="btn pri" style="width:100%">Entrar</button>
       </form>
@@ -70,6 +76,7 @@
       const tel = telefoneLimpo($('lTel').value);
       if (!tel) { $('lErro').textContent = 'Telefone inválido. Use DDD + número.'; return; }
       const bt = e.target.querySelector('button'); bt.disabled = true;
+      setLembrar($('lembrar').checked);
       const { data, error } = await sb.auth.signInWithPassword({ email: emailInterno(tel), password: $('lSenha').value });
       bt.disabled = false;
       if (error) { $('lErro').textContent = 'Telefone ou senha incorretos.'; return; }
@@ -94,6 +101,7 @@
         <label>Telefone</label><input value="${esc(telefoneFormatado(info.telefone))}" disabled>
         <label for="cSenha">Crie uma senha (mínimo 6 caracteres)</label><input id="cSenha" type="password" autocomplete="new-password" minlength="6" required>
         <label for="cSenha2">Repita a senha</label><input id="cSenha2" type="password" autocomplete="new-password" minlength="6" required>
+        ${caixaLembrar()}
         <p class="erro" id="cErro"></p>
         <button class="btn pri" style="width:100%">Criar meu acesso</button>
       </form>
@@ -107,6 +115,7 @@
       if (senha.length < 6) return erro('A senha precisa ter pelo menos 6 caracteres.');
       if (senha !== $('cSenha2').value) return erro('As senhas não são iguais.');
       bt.disabled = true;
+      setLembrar($('lembrar').checked);
       const email = emailInterno(info.telefone);
       let { data: su, error: e1 } = await sb.auth.signUp({ email, password: senha });
       if (e1 && /registered|exists/i.test(e1.message)) {
@@ -128,6 +137,7 @@
     else if (h.startsWith('p-')) pagina(h.slice(2));
     else if (h === 'plano') plano();
     else if (h === 'explorar') explorar();
+    else if (h === 'conta') conta();
     else inicio();
     window.scrollTo(0, 0);
   }
@@ -191,10 +201,15 @@
     const n = t.paginas.filter(s => lidos.has(s)).length;
     app.innerHTML = `<p><a href="#inicio">← Início</a></p><h1>${esc(t.titulo)}</h1><p class="mut">${esc(t.descricao)}</p>
       ${barra(n, t.paginas.length)}<p class="mut">${n} de ${t.paginas.length} lidas</p>
-      <div class="lista">${t.paginas.map((s, i) => {
-        const p = C.paginas[s], l = lidos.has(s);
-        return `<a class="item ${l ? 'lido' : ''}" href="#p-${s}"><span class="dot">${l ? '✓' : i + 1}</span><span>${t.id === 'jesus' ? '' : `<span class="tag">${TIPO_ROTULO[p.tipo]}</span>`}${esc(p.titulo)}</span></a>`;
-      }).join('')}</div>`;
+      ${(() => {
+        let html = '', sec = null;
+        t.paginas.forEach((s, i) => {
+          const p = C.paginas[s], l = lidos.has(s);
+          if ((p.secao || '') !== sec) { if (sec !== null) html += '</div>'; sec = p.secao || ''; html += (sec ? `<h2>${esc(sec)}</h2>` : '') + '<div class="lista">'; }
+          html += `<a class="item ${l ? 'lido' : ''}" href="#p-${s}"><span class="dot">${l ? '✓' : i + 1}</span><span>${p.tipo === 'estudo' ? '' : `<span class="tag">${TIPO_ROTULO[p.tipo]}</span>`}${esc(p.titulo)}${p.publicado === false ? ' <span class="pill pend">rascunho</span>' : ''}</span></a>`;
+        });
+        return html + (sec !== null ? '</div>' : '');
+      })()}`;
   }
 
   async function pagina(sl) {
@@ -207,7 +222,7 @@
     const lido = lidos.has(sl);
     app.innerHTML = `
       <p><a href="#t-${t.id}">← ${esc(t.titulo)}</a> · <span class="mut">${i + 1} de ${t.paginas.length}</span></p>
-      <span class="tag">${TIPO_ROTULO[p.tipo]}</span>
+      <span class="tag">${TIPO_ROTULO[p.tipo]}</span>${p.secao ? `<span class="mut">${esc(p.secao)}</span>` : ''}
       <h1>${esc(p.titulo)}</h1>${p.subtitulo ? `<p class="sub">${esc(p.subtitulo)}</p>` : ''}
       <article class="conteudo">${markdown(p.md, C.alias)}</article>
       <section class="nota"><h3>📝 O que Deus falou comigo</h3>
@@ -258,6 +273,32 @@
       if (ta.value) ta.closest('details').open = true;
       autosave(ta, ta.dataset.chave, ta.nextElementSibling);
     });
+  }
+
+  function conta() {
+    app.innerHTML = `<p><a href="#inicio">← Início</a></p><h1>Minha conta</h1>
+      <div class="card"><p><b>${esc(membro.nome)}</b></p>
+        <label style="display:flex;gap:10px;align-items:center;font-weight:400"><input type="checkbox" id="cLembrar" ${lembrar() ? 'checked' : ''} style="width:22px;height:22px;accent-color:var(--az)"> Manter-me conectado neste aparelho</label>
+        <p class="mut">Desmarque se este aparelho for usado por outras pessoas: o acesso termina ao fechar o navegador.</p>
+        <p style="margin:14px 0 4px"><b>Tamanho da letra</b></p><div class="linha-acoes"><button class="btn" id="cfMenos">A− Diminuir</button><button class="btn" id="cfMais">A+ Aumentar</button></div></div>
+      <div class="card" style="margin-top:14px"><h2 style="margin-top:0">Trocar senha</h2>
+        <form id="fSenha"><label for="s1">Nova senha (mínimo 6 caracteres)</label><input id="s1" type="password" minlength="6" autocomplete="new-password" required>
+        <label for="s2">Repita a nova senha</label><input id="s2" type="password" minlength="6" autocomplete="new-password" required>
+        <p class="erro" id="sErro"></p><p class="okmsg" id="sOk"></p><button class="btn pri">Salvar nova senha</button></form></div>`;
+    $('cfMenos').onclick = () => mudarFonte(-1); $('cfMais').onclick = () => mudarFonte(1);
+    $('cLembrar').onchange = async e => {
+      setLembrar(e.target.checked);
+      const { data: { session } } = await sb.auth.getSession();
+      if (session) await sb.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
+    };
+    $('fSenha').onsubmit = async e => {
+      e.preventDefault(); $('sErro').textContent = ''; $('sOk').textContent = '';
+      if ($('s1').value.length < 6) return ($('sErro').textContent = 'A senha precisa ter pelo menos 6 caracteres.');
+      if ($('s1').value !== $('s2').value) return ($('sErro').textContent = 'As senhas não são iguais.');
+      const { error } = await sb.auth.updateUser({ password: $('s1').value });
+      if (error) return ($('sErro').textContent = 'Não foi possível trocar a senha: ' + error.message);
+      e.target.reset(); $('sOk').textContent = 'Senha alterada ✓';
+    };
   }
 
   let indiceBusca = null;

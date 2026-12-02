@@ -1,8 +1,16 @@
 // Funções compartilhadas entre a página do aluno e o painel do administrador
 (function () {
   const C = window.BS_CONFIG;
+  // "Manter-me conectado": sessão no localStorage (fica) ou no sessionStorage (sai ao fechar o navegador)
+  const lembrar = () => { try { return localStorage.getItem('bs-lembrar') !== '0'; } catch (e) { return true; } };
+  function setLembrar(v) { try { localStorage.setItem('bs-lembrar', v ? '1' : '0'); } catch (e) {} }
+  const armazenamento = {
+    getItem: k => { try { return localStorage.getItem(k) ?? sessionStorage.getItem(k); } catch (e) { return null; } },
+    setItem: (k, v) => { try { if (lembrar()) { localStorage.setItem(k, v); sessionStorage.removeItem(k); } else { sessionStorage.setItem(k, v); localStorage.removeItem(k); } } catch (e) {} },
+    removeItem: k => { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (e) {} }
+  };
   const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storage: armazenamento }
   });
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -102,11 +110,61 @@
   }
   aplicarFonte();
 
-  async function carregarConteudo() {
-    const r = await fetch('assets/conteudo.json', { cache: 'no-cache' });
-    if (!r.ok) throw new Error('Não foi possível carregar o conteúdo');
-    return r.json();
+  // ---------- conteúdo ----------
+  function montarAlias(paginas) {
+    const a = {};
+    const reg = (k, sl) => { const n = norm(k); if (n && !(n in a)) a[n] = sl; };
+    for (const [sl, p] of Object.entries(paginas)) {
+      reg(p.titulo, sl);
+      const base = p.titulo.split(':')[0].split('?')[0];
+      reg(base, sl); reg(base.replace(/^(a|as|o|os) /i, ''), sl);
+      if (p.tipo === 'pessoa' && p.titulo.includes(' e ')) p.titulo.split(' e ').forEach(x => reg(x, sl));
+    }
+    for (const [sl, p] of Object.entries(paginas)) (p.aliases || []).forEach(x => { const n = norm(x); if (n) a[n] = sl; });
+    return a;
   }
 
-  window.BS = { sb, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, diasDesde, quando, mudarFonte, carregarConteudo };
+  function montarConteudo(trilhas, paginasRows, semanas, config) {
+    const paginas = {};
+    paginasRows.forEach(r => { paginas[r.slug] = { titulo: r.titulo, subtitulo: r.subtitulo, tipo: r.tipo, trilha: r.trilha_id, secao: r.secao, ordem: r.ordem, aliases: r.aliases || [], md: r.md, publicado: r.publicado }; });
+    const T = trilhas.slice().sort((a, b) => a.ordem - b.ordem).map(t => ({
+      id: t.id, titulo: t.titulo, descricao: t.descricao, publicado: t.publicado,
+      paginas: paginasRows.filter(r => r.trilha_id === t.id).sort((a, b) => a.ordem - b.ordem || a.titulo.localeCompare(b.titulo)).map(r => r.slug)
+    }));
+    const cfg = Object.fromEntries((config || []).map(c => [c.chave, c.valor]));
+    return {
+      trilhas: T, paginas, alias: montarAlias(paginas),
+      plano: { titulo: cfg.plano_titulo || `Plano de estudo de ${semanas.length} semanas`, rodape: cfg.plano_rodape || '',
+        semanas: semanas.slice().sort((a, b) => a.n - b.n).map(s => ({ n: s.n, titulo: s.titulo, leitura: s.leitura, perguntas: s.perguntas || [] })) }
+    };
+  }
+
+  async function carregarArquivo() {
+    const r = await fetch('assets/conteudo.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error('Não foi possível carregar o conteúdo');
+    const j = await r.json();
+    j.trilhas.forEach(t => t.paginas.forEach(s => { j.paginas[s].trilha = t.id; }));
+    return j;
+  }
+
+  // Busca no banco (com cache local por versão). Se o banco ainda estiver vazio, usa o arquivo.
+  async function carregarConteudo(forcar) {
+    const { data: versao, error } = await sb.rpc('conteudo_versao');
+    if (error) return carregarArquivo();
+    if (!forcar) {
+      try { const c = JSON.parse(localStorage.getItem('bs-conteudo') || 'null'); if (c && c.v === versao) return c.c; } catch (e) {}
+    }
+    const [t, p, s, cfg] = await Promise.all([
+      sb.from('conteudo_trilhas').select('*'),
+      sb.from('conteudo_paginas').select('slug,trilha_id,secao,ordem,titulo,subtitulo,tipo,aliases,md,publicado'),
+      sb.from('conteudo_semanas').select('*'),
+      sb.from('conteudo_config').select('*')
+    ]);
+    if (t.error || p.error || !t.data.length) return carregarArquivo();
+    const conteudo = montarConteudo(t.data, p.data, s.data || [], cfg.data || []);
+    try { localStorage.setItem('bs-conteudo', JSON.stringify({ v: versao, c: conteudo })); } catch (e) {}
+    return conteudo;
+  }
+
+  window.BS = { sb, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, diasDesde, quando, mudarFonte, carregarConteudo, carregarArquivo, montarAlias, lembrar, setLembrar };
 })();

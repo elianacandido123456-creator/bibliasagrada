@@ -127,6 +127,36 @@ MANUAL = {
 for k, v in MANUAL.items():
     if v in paginas:
         alias[norm(k)] = v
+        paginas[v].setdefault('aliases', []).append(k)
+
+# ---------- Ordem cronológica e seções ----------
+SECOES_GENESIS = [
+    ('As origens (Gênesis 1–11)', ['a-criacao', 'eden', 'adao-e-eva', 'caim-e-abel', 'enoque', 'noe', 'as-aliancas', 'a-torre-de-babel']),
+    ('Abraão (Gênesis 11–25)', ['ur-dos-caldeus', 'abraao', 'canaa-a-terra-prometida', 'betel-a-casa-de-deus', 'lo', 'melquisedeque', 'hebrom', 'sara', 'agar-e-ismael']),
+    ('Isaque e Jacó (Gênesis 25–36)', ['isaque-e-rebeca', 'esau', 'jaco', 'raquel-e-lia']),
+    ('José e as doze tribos (Gênesis 37–50)', ['jose', 'juda', 'as-doze-tribos-de-israel']),
+]
+SECOES_JESUS = [
+    ('Começando', ['j-introducao', 'j-o-plano-de-deus-para-a-sua-vida']),
+    ('Antes de Jesus: as promessas', ['j-as-promessas-do-messias-epoca-por-epoca', 'j-figuras-de-jesus-no-antigo-testamento', 'j-a-pascoa-cristo-o-nosso-cordeiro']),
+    ('Quem é Jesus', ['j-por-que-jesus-e-deus', 'j-para-que-ele-veio']),
+    ('A vida de Jesus', ['j-o-nascimento-e-a-infancia-de-jesus', 'j-joao-batista-e-o-batismo-de-jesus', 'j-a-tentacao-no-deserto', 'j-o-inicio-do-ministerio', 'j-os-milagres-e-o-que-revelam', 'j-os-principais-ensinamentos-de-jesus', 'j-jesus-sobre-dizimos-ofertas-e-dinheiro', 'j-quem-dizem-que-eu-sou-a-transfiguracao-e-o-caminho-para-jerusalem', 'j-a-ultima-semana-em-jerusalem']),
+    ('A cruz e a ressurreição', ['j-prisao-julgamentos-e-crucificacao', 'j-por-que-ele-teve-que-morrer-e-se-entregar-por-nos', 'j-a-descida-ao-mundo-dos-mortos', 'j-a-ressurreicao-e-a-ascensao']),
+    ('A Igreja e a salvação', ['j-pentecostes-e-o-nascimento-da-igreja', 'j-a-graca-imerecida-e-a-seguranca-da-salvacao', 'j-a-misericordia', 'j-quem-serao-salvos']),
+    ('A vida com Cristo', ['j-quem-eu-sou-em-cristo', 'j-como-buscar-o-espirito-santo', 'j-o-espirito-santo-habita-em-mim', 'j-o-fruto-do-espirito', 'j-os-dons-espirituais', 'j-o-pecado-o-que-e-o-que-causa-e-como-jesus-nos-liberta', 'j-por-que-existe-o-mal-por-que-ha-doencas-e-criancas-morrem', 'j-separacao-e-santificacao', 'j-oracao', 'j-fe', 'j-negue-se-a-si-mesmo-tome-a-sua-cruz-e-siga-me', 'j-para-que-fomos-chamados-imitadores-de-cristo']),
+    ('O fim e o recomeço', ['j-a-volta-de-jesus']),
+]
+def aplicar(secoes, ordem_atual):
+    nova = [s for _, lst in secoes for s in lst]
+    assert sorted(nova) == sorted(ordem_atual), set(nova) ^ set(ordem_atual)
+    for sec, lst in secoes:
+        for sl in lst:
+            paginas[sl]['secao'] = sec
+    for i, sl in enumerate(nova):
+        paginas[sl]['ordem'] = i + 1
+    return nova
+ordem_genesis = aplicar(SECOES_GENESIS, ordem_genesis)
+ordem_jesus = aplicar(SECOES_JESUS, ordem_jesus)
 
 # validação: links que não resolvem
 faltando = {}
@@ -138,12 +168,12 @@ for sl, p in paginas.items():
 saida = {
     'versao': 1,
     'trilhas': [
+        {'id': 'genesis', 'titulo': 'Gênesis: as origens',
+         'descricao': 'Da criação a José, em ordem cronológica: pessoas, temas e lugares ligados entre si.',
+         'paginas': ordem_genesis},
         {'id': 'jesus', 'titulo': 'Jesus: Da Promessa à Volta',
          'descricao': 'Das promessas do Antigo Testamento à volta de Cristo, em ordem cronológica.',
          'paginas': ordem_jesus},
-        {'id': 'genesis', 'titulo': 'Gênesis: as origens',
-         'descricao': 'Da criação a José: pessoas, temas e lugares ligados entre si.',
-         'paginas': ordem_genesis},
     ],
     'paginas': paginas,
     'alias': alias,
