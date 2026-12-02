@@ -111,16 +111,19 @@
   aplicarFonte();
 
   // ---------- conteúdo ----------
+  // Prioridade dos links [[ ]]: 1) título/base do título de qualquer página; 2) "outros nomes"; 3) partes de nomes compostos
   function montarAlias(paginas) {
-    const a = {};
-    const reg = (k, sl) => { const n = norm(k); if (n && !(n in a)) a[n] = sl; };
+    const a = {}, forte = new Set();
+    const regForte = (k, sl) => { const n = norm(k); if (n && !forte.has(n)) { a[n] = sl; forte.add(n); } };
     for (const [sl, p] of Object.entries(paginas)) {
-      reg(p.titulo, sl);
+      regForte(p.titulo, sl);
       const base = p.titulo.split(':')[0].split('?')[0];
-      reg(base, sl); reg(base.replace(/^(a|as|o|os) /i, ''), sl);
-      if (p.tipo === 'pessoa' && p.titulo.includes(' e ')) p.titulo.split(' e ').forEach(x => reg(x, sl));
+      regForte(base, sl); regForte(base.replace(/^(a|as|o|os) /i, ''), sl);
     }
-    for (const [sl, p] of Object.entries(paginas)) (p.aliases || []).forEach(x => { const n = norm(x); if (n) a[n] = sl; });
+    for (const [sl, p] of Object.entries(paginas)) (p.aliases || []).forEach(x => { const n = norm(x); if (n && !forte.has(n)) a[n] = sl; });
+    for (const [sl, p] of Object.entries(paginas)) {
+      if (p.tipo === 'pessoa' && p.titulo.includes(' e ')) p.titulo.split(' e ').forEach(x => { const n = norm(x); if (n && !(n in a)) a[n] = sl; });
+    }
     return a;
   }
 

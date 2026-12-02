@@ -249,13 +249,19 @@
       if (/^LUGARES DE/i.test(resto)) {
         corpo.split(/^## /m).slice(1).forEach(sb2 => {
           const t2 = sb2.split('\n')[0].replace('📍', '').trim();
-          out.push({ titulo: bonito(t2), subtitulo: '', tipo: 'lugar', md: limpar(sb2.slice(sb2.indexOf('\n') + 1)) });
+          let md2 = limpar(sb2.slice(sb2.indexOf('\n') + 1)), al2 = [], sec2 = '';
+          md2 = md2.replace(/<!--\s*secao:\s*([\s\S]*?)-->\s*/i, (_, l) => { sec2 = l.trim(); return ''; }).trim();
+          md2 = md2.replace(/<!--\s*aliases:\s*([\s\S]*?)-->\s*/i, (_, l) => { al2 = l.split(',').map(x => x.trim()).filter(Boolean); return ''; }).trim();
+          out.push({ titulo: bonito(t2), subtitulo: '', tipo: 'lugar', md: md2, aliases: al2, secao: sec2 });
         });
         continue;
       }
       if (/^TEMA:/i.test(resto)) resto = resto.slice(5).trim();
       const i = resto.indexOf(':');
-      out.push({ titulo: bonito((i >= 0 ? resto.slice(0, i) : resto).trim()), subtitulo: i >= 0 ? resto.slice(i + 1).trim() : '', tipo: TIP[em] || 'estudo', md: corpo });
+      let aliases = [], secao = '';
+      corpo = corpo.replace(/<!--\s*secao:\s*([\s\S]*?)-->\s*/i, (_, l) => { secao = l.trim(); return ''; }).trim();
+      corpo = corpo.replace(/<!--\s*aliases:\s*([\s\S]*?)-->\s*/i, (_, l) => { aliases = l.split(',').map(x => x.trim()).filter(Boolean); return ''; }).trim();
+      out.push({ titulo: bonito((i >= 0 ? resto.slice(0, i) : resto).trim()), subtitulo: i >= 0 ? resto.slice(i + 1).trim() : '', tipo: TIP[em] || 'estudo', md: corpo, aliases, secao });
     }
     return out;
   }
@@ -265,9 +271,10 @@
       <p>Use para os arquivos de conteúdo novo (ex.: as próximas ondas). Cada página começa com <b># 👤</b> (pessoa), <b># 🧵 TEMA:</b> (tema) ou <b># 📍</b> (lugar).</p>
       <label>Arquivo</label><input type="file" id="imFile" accept=".md,.txt,text/markdown,text/plain">
       <div class="grade"><div><label>Trilha de destino</label><select id="imT">${T.map(t => `<option value="${esc(t.id)}">${esc(t.titulo)}</option>`).join('')}</select></div>
-        <div><label>Seção / época (opcional)</label><input id="imSec" placeholder="Ex.: Moisés (Êxodo 1–15)"></div></div>
+        <div><label>Seção / época (opcional: usada quando o arquivo não indica)</label><input id="imSec" placeholder="Ex.: Moisés (Êxodo 1–15)"></div></div>
       <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="imRasc" checked style="width:22px;height:22px"> Importar como rascunho (revisar antes de publicar)</label>
-      <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="imAtu" style="width:22px;height:22px"> Atualizar páginas que já existem com o mesmo nome</label>
+      <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="imAtu" checked style="width:22px;height:22px"> Atualizar páginas que já existem com o mesmo nome</label>
+      <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="imOrd" checked style="width:22px;height:22px"> Organizar a trilha na ordem do arquivo (as páginas do arquivo vêm primeiro, na ordem cronológica dele)</label>
       <div id="imPrev"></div></div>`;
     let itens = [];
     $('imFile').onchange = async e => {
@@ -275,19 +282,27 @@
       itens = parseMd(await f.text()).map(x => ({ ...x, slug: slugify(x.titulo) }));
       $('imPrev').innerHTML = itens.length ? `<h3>${itens.length} páginas encontradas</h3><div class="lista">${itens.map(x => {
         const ex = P.find(p => p.slug === x.slug);
-        return `<div class="item" style="cursor:default"><span class="tag">${TIPOS[x.tipo]}</span><span style="flex:1">${esc(x.titulo)}</span>${ex ? '<span class="pill pend">já existe</span>' : '<span class="pill ok">nova</span>'}</div>`;
+        return `<div class="item" style="cursor:default"><span class="tag">${TIPOS[x.tipo]}</span><span style="flex:1">${esc(x.titulo)}${x.secao ? `<br><span class="mut">${esc(x.secao)}</span>` : ''}</span>${ex ? '<span class="pill pend">já existe</span>' : '<span class="pill ok">nova</span>'}</div>`;
       }).join('')}</div><p class="mut" id="imMsg"></p><button class="btn pri" id="imGo">Importar</button>` : '<p class="erro">Nenhuma página encontrada no arquivo.</p>';
       if (itens.length) $('imGo').onclick = importar;
     };
     async function importar() {
       $('imGo').disabled = true;
-      const trilha = $('imT').value, secao = $('imSec').value.trim(), atu = $('imAtu').checked, pub = !$('imRasc').checked, uid = await meuId();
+      const trilha = $('imT').value, secao = $('imSec').value.trim(), atu = $('imAtu').checked, pub = !$('imRasc').checked, usarOrdem = $('imOrd').checked, uid = await meuId();
       let ordem = Math.max(0, ...paginasDaTrilha(trilha).map(x => x.ordem));
       const recs = [];
       for (const x of itens) {
         const ex = P.find(p => p.slug === x.slug);
         if (ex && !atu) continue;
-        recs.push({ slug: x.slug, trilha_id: trilha, secao: secao || (ex ? ex.secao : ''), ordem: ex && ex.trilha_id === trilha ? ex.ordem : ++ordem, titulo: x.titulo, subtitulo: x.subtitulo, tipo: x.tipo, aliases: ex ? ex.aliases : [], md: x.md, publicado: ex && atu ? ex.publicado : pub, atualizado_por: uid });
+        recs.push({ slug: x.slug, trilha_id: trilha, secao: x.secao || secao || (ex ? ex.secao : ''), ordem: ex && ex.trilha_id === trilha ? ex.ordem : ++ordem, titulo: x.titulo, subtitulo: x.subtitulo, tipo: x.tipo, aliases: [...new Set([...(ex ? ex.aliases || [] : []), ...(x.aliases || [])])], md: x.md, publicado: ex && atu ? ex.publicado : pub, atualizado_por: uid });
+      }
+      if (usarOrdem) {
+        recs.forEach((r, i) => { r.ordem = i + 1; });
+        const resto = paginasDaTrilha(trilha).filter(p => !recs.some(r => r.slug === p.slug));
+        for (let i = 0; i < resto.length; i++) {
+          const o = recs.length + i + 1;
+          if (resto[i].ordem !== o) await sb.from('conteudo_paginas').update({ ordem: o }).eq('slug', resto[i].slug);
+        }
       }
       for (let i = 0; i < recs.length; i += 12) {
         $('imMsg').textContent = `Gravando ${Math.min(i + 12, recs.length)} de ${recs.length}…`;
