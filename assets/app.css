@@ -349,7 +349,7 @@ p.livrostxt{margin:0 0 -6px;font-size:13px}
   main[data-tela=biblia]{max-width:1440px}
   .tit-tela{font-size:36px;margin:0 0 16px}
   .bib-g{display:grid;grid-template-columns:400px minmax(0,1fr);gap:28px;align-items:start}
-  .bib-lista{height:calc(100vh - 190px);overflow:auto;background:#fff;border:1px solid var(--lin);border-radius:20px;padding:4px 14px 14px}
+  .bib-lista{position:relative;height:calc(100vh - 190px);overflow:auto;background:#fff;border:1px solid var(--lin);border-radius:20px;padding:4px 14px 14px}
   .bib-lista .livros{grid-template-columns:repeat(3,1fr)}
   .bib-lista .secao-t{margin-top:16px}
   .bib-leitor .leitor{display:flex;flex-direction:column;padding:0;overflow:hidden;border-radius:22px;height:calc(100vh - 190px);max-height:none}
@@ -362,3 +362,17 @@ main.largo{max-width:1240px}
   .topo .marca + .ic,.topo #fMenos{margin-left:auto}
   main > p:first-child > a[href="#inicio"]:only-child{display:none}
 }
+/* 66 livros */
+.link-livros{display:inline-flex;align-items:center;gap:6px;margin:6px 0 2px;font-weight:600;font-size:14px;text-decoration:none}
+.livro-info{grid-column:1/-1;background:#FFFCF5;border:1px solid #F1E3C4;border-radius:16px;padding:14px 16px;font-size:14.5px;line-height:1.5}
+.livro-info .li-g{margin:0;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#8A5200}
+.livro-info .li-r{margin:4px 0 10px;font-size:16px;font-weight:600;color:var(--ink)}
+.livro-info dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 10px}
+.livro-info dt{font-weight:600;color:var(--mut)}.livro-info dd{margin:0}
+@media(max-width:520px){.livro-info dl{grid-template-columns:1fr}.livro-info dt{margin-top:6px}}
+.grade-livros{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.cartao-livro{display:flex;flex-direction:column;gap:3px;text-align:left;background:#fff;border:1px solid var(--lin);border-radius:16px;padding:14px 16px;cursor:pointer;font:inherit;color:var(--ink)}
+.cartao-livro:hover{border-color:var(--az)}
+.cartao-livro b{font-size:16px}.cartao-livro small{font-size:12px;color:var(--mut)}
+.cartao-livro span{font-size:13.5px;line-height:1.45;color:var(--mut);margin-top:4px}
+main[data-tela=livros]{max-width:1240px}

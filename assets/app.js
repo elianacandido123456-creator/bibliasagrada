@@ -218,12 +218,13 @@
     else if (h.startsWith('p-')) pagina(h.slice(2));
     else if (h === 'plano') planos();
     else if (h === 'biblia') bibliaTela();
+    else if (h === 'livros') livrosTela();
     else if (h === 'explorar') explorar();
     else if (h === 'conta') conta();
     else inicio();
-    const r = h.startsWith('t-') || h.startsWith('p-') ? 'inicio' : h;
+    const r = h.startsWith('t-') || h.startsWith('p-') ? 'inicio' : h === 'livros' ? 'biblia' : h;
     document.querySelectorAll('#navBaixo [data-r],#menuTopo [data-r]').forEach(a => a.classList.toggle('ativo', a.dataset.r === r));
-    app.dataset.tela = h.startsWith('t-') ? 'trilha' : h.startsWith('p-') ? 'pagina' : ['plano', 'biblia', 'explorar', 'conta'].includes(h) ? h : 'inicio';
+    app.dataset.tela = h.startsWith('t-') ? 'trilha' : h.startsWith('p-') ? 'pagina' : ['plano', 'biblia', 'explorar', 'conta', 'livros'].includes(h) ? h : 'inicio';
     window.scrollTo(0, 0);
   }
 
@@ -292,7 +293,8 @@
         : `<a class="atalho" href="#plano"><span class="ico">${IC.cal}</span><span><b>Escolha um plano de leitura</b><small>A Bíblia em ordem, a Bíblia inteira, o Novo Testamento e mais</small></span></a>`}</div>
       <div class="b-mais"><div class="secao-t"><h2>Mais</h2></div>
       <div class="atalhos">
-        <a class="atalho" href="#biblia"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg></span><span><b>Bíblia</b><small>Os 66 livros, capítulo por capítulo</small></span></a>
+        <a class="atalho" href="#biblia"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg></span><span><b>Bíblia</b><small>Leia capítulo por capítulo</small></span></a>
+        <a class="atalho" href="#livros"><span class="ico">📚</span><span><b>Os 66 livros</b><small>Quem escreveu, sobre o quê e por onde começar</small></span></a>
         <a class="atalho" href="#explorar"><span class="ico">${IC.lupa}</span><span><b>Explorar</b><small>Pessoas, temas e lugares ligados entre si</small></span></a>
       </div></div></div>
       <div class="b-tempo"><div class="secao-t"><h2>Linha do tempo da Bíblia</h2></div>
@@ -499,7 +501,27 @@
   // ---------------- Bíblia: livros e capítulos ----------------
   let livroAberto = null;
   const LARGO = () => matchMedia('(min-width:1100px)').matches;
-  let refrescarBiblia = null;
+  function livroInfo(c) {
+    const L = window.BS_LIVROS && BS_LIVROS[c]; if (!L) return '';
+    const lk = t => BS_BIBLIA.linkar(esc(t)), sl = L.estudo && C.alias[norm(L.estudo)];
+    return `<div class="livro-info"><p class="li-g">${esc(BS_LIVROS.G[L.g])}</p><p class="li-r">${esc(L.resumo)}</p><dl>
+      <dt>Quem escreveu</dt><dd>${lk(L.autor)}</dd>${L.epoca ? `<dt>Quando</dt><dd>${lk(L.epoca)}</dd>` : ''}
+      <dt>Versículo-chave</dt><dd>${lk(L.chave)}</dd><dt>Por onde começar</dt><dd>${lk(L.comece)}</dd></dl>
+      ${sl ? `<a class="btn peq" href="#p-${sl}">📖 Estudo: ${esc(C.paginas[sl].titulo)}</a>` : ''}</div>`;
+  }
+  function livrosTela() {
+    const B = window.BS_BIBLIA, L = window.BS_LIVROS;
+    if (!B || !L) { app.innerHTML = '<p>Indisponível.</p>'; return; }
+    const grupos = Object.keys(L.G);
+    app.innerHTML = `<h1 class="tit-tela">Os 66 livros da Bíblia</h1>
+      <p class="mut" style="margin-top:-8px">A Bíblia é uma biblioteca: 39 livros no Antigo Testamento e 27 no Novo. Toque num livro para ver quem escreveu, sobre o que é e por onde começar.</p>
+      ${grupos.map(g => { const ls = B.LIVROS.filter(([c]) => L[c] && L[c].g === g);
+        return `<div class="secao-t"><h2>${esc(L.G[g])} <span class="mut" style="font-weight:500">(${ls.length})</span></h2></div><div class="grade-livros">${ls.map(([c, n, k]) => {
+          const lid = Array.from({ length: k }, (_, i) => c + '.' + (i + 1)).filter(x => capsLidos.has(x)).length;
+          return `<button type="button" class="cartao-livro" data-ir="${c}"><b>${esc(n)}</b><small>${k} ${k === 1 ? 'capítulo' : 'capítulos'}${lid ? ' · ' + lid + ' lido' + (lid > 1 ? 's' : '') : ''}</small><span>${esc(L[c].resumo)}</span></button>`; }).join('')}</div>`; }).join('')}`;
+    app.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => { livroAberto = b.dataset.ir; irParaLivro = true; if (LARGO()) try { localStorage.setItem('bs-cap', b.dataset.ir + '.1'); } catch (e) {} location.hash = '#biblia'; });
+  }
+  let refrescarBiblia = null, irParaLivro = false;
   function bibliaTela() {
     const B = window.BS_BIBLIA; if (!B) { app.innerHTML = '<p>Leitor indisponível.</p>'; return; }
     let ult = null; try { ult = localStorage.getItem('bs-cap'); } catch (e) {}
@@ -508,9 +530,9 @@
     const bloco = (tit, livros) => `<div class="secao-t"><h2>${tit}</h2></div><div class="livros">${livros.map(([c, n, k]) => {
       const lid = Array.from({ length: k }, (_, i) => c + '.' + (i + 1)).filter(x => capsLidos.has(x)).length;
       return `<button type="button" class="livro${livroAberto === c ? ' aberto' : ''}${lid === k ? ' completo' : ''}" data-livro="${c}"><b>${esc(n)}</b><small>${lid ? lid + '/' : ''}${k} cap.</small></button>
-        ${livroAberto === c ? `<div class="caps">${Array.from({ length: k }, (_, i) => { const ch = c + '.' + (i + 1); return `<button type="button" class="${capsLidos.has(ch) ? 'lido' : ''}${largo && ch === (localStorage.getItem('bs-cap') || atual) ? ' atual' : ''}" data-cap="${ch}" aria-label="${esc(n)} ${i + 1}">${i + 1}</button>`; }).join('')}</div>` : ''}`;
+        ${livroAberto === c ? livroInfo(c) + `<div class="caps">${Array.from({ length: k }, (_, i) => { const ch = c + '.' + (i + 1); return `<button type="button" class="${capsLidos.has(ch) ? 'lido' : ''}${largo && ch === (localStorage.getItem('bs-cap') || atual) ? ' atual' : ''}" data-cap="${ch}" aria-label="${esc(n)} ${i + 1}">${i + 1}</button>`; }).join('')}</div>` : ''}`;
     }).join('')}</div>`;
-    const lista = () => `${!largo && ult ? `<a class="continuar" style="border:1px solid var(--lin);margin-bottom:8px" href="#biblia" id="contLer"><span><small>Continuar lendo</small><b>${esc(B.nomeCap(ult))}</b></span>${IC.seta}</a>` : ''}
+    const lista = () => `<a class="link-livros" href="#livros">📚 Conheça os 66 livros</a>${!largo && ult ? `<a class="continuar" style="border:1px solid var(--lin);margin-bottom:8px" href="#biblia" id="contLer"><span><small>Continuar lendo</small><b>${esc(B.nomeCap(ult))}</b></span>${IC.seta}</a>` : ''}
       ${bloco('Antigo Testamento', B.LIVROS.slice(0, 39))}${bloco('Novo Testamento', B.LIVROS.slice(39))}`;
     const ligar = el => {
       if ($('contLer')) $('contLer').onclick = e => { e.preventDefault(); const [c, n] = ult.split('.'); B.abrir(c, +n, 0, 0); };
@@ -522,12 +544,15 @@
       B.painel = null; refrescarBiblia = null;
       desenharLista = () => { const y = scrollY; bibliaTela(); scrollTo(0, y); };
       app.innerHTML = `<div class="pg-topo"><a class="voltar" href="#inicio" aria-label="Voltar">${IC.volta}</a><span class="onde">Bíblia · Bíblia Livre</span><span style="width:44px"></span></div>${lista()}`;
-      ligar(app); return;
+      ligar(app);
+      if (irParaLivro) { irParaLivro = false; const el = app.querySelector('.livro.aberto'); if (el) setTimeout(() => scrollTo(0, el.getBoundingClientRect().top + scrollY - 80), 0); }
+      return;
     }
     app.innerHTML = `<h1 class="tit-tela">Bíblia</h1><div class="bib-g"><div class="bib-lista" id="bibLista"></div><div class="bib-leitor" id="bibLeitor"></div></div>`;
     desenharLista = () => { const el = $('bibLista'); if (!el) return; const y = el.scrollTop; el.innerHTML = lista(); ligar(el); el.scrollTop = y; };
     desenharLista();
-    const a = $('bibLista').querySelector('.caps .atual'); if (a) $('bibLista').scrollTop = a.offsetTop - 160;
+    irParaLivro = false;
+    const a = $('bibLista').querySelector('.livro.aberto'); if (a) $('bibLista').scrollTop = a.offsetTop - 70;
     refrescarBiblia = desenharLista;
     B.painel = $('bibLeitor');
     const [c, n] = atual.split('.'); B.abrir(c, +n, 0, 0);

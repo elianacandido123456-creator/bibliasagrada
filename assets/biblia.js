@@ -8,17 +8,18 @@
   Object.assign(NOMES, { 'Salmo': 'PSA', 'Cântico dos Cânticos': 'SNG', 'Cânticos': 'SNG', 'Atos dos Apóstolos': 'ACT' });
   const nomesRe = Object.keys(NOMES).sort((a, b) => b.length - a.length).map(n => n.replace(/ /g, '\\s')).join('|');
   // livro + capítulo[:versículo[-versículo]] [–capítulo] + continuações "; 20:2"
-  const RE = new RegExp(`(^|[^A-Za-zÀ-ÿ0-9])(${nomesRe})\\s(\\d{1,3})(?::(\\d{1,3})(?:[-–](\\d{1,3}))?)?(?:[-–](\\d{1,3})(?!:))?((?:\\s?[;,]\\s?\\d{1,3}:\\d{1,3}(?:[-–]\\d{1,3})?)*)`, 'g');
+  const RE = new RegExp(`(^|[^A-Za-zÀ-ÿ0-9])(${nomesRe})\\s(\\d{1,3})(?::(\\d{1,3})(?:[-–](\\d{1,3})(?::\\d{1,3})?)?)?(?:[-–](\\d{1,3})(?!:))?((?:\\s?[;,]\\s?\\d{1,3}:\\d{1,3}(?:[-–]\\d{1,3})?)*)`, 'g');
   const ONLINE = 'https://www.bible.com/pt/bible/212/'; // Almeida Revista e Corrigida (ARC) na Bible.com
   const CREDITO = 'Texto bíblico: Bíblia Livre (BLIVRE), © Diego Santos, Mario Sérgio e Marco Teles — licença Creative Commons Atribuição 3.0 Brasil.';
 
   const a = (cod, c, v1, v2, txt) => {
     const i = INFO[cod]; if (!i || c < 1 || c > i.k) return txt;
+    if (v2 && v1 && (v2 < v1 || /[-–]\d{1,3}:\d/.test(txt))) v2 = 0; // "21:23–22:14": abre no 21:23 (o trecho continua no capítulo seguinte)
     return `<a class="ref" role="button" tabindex="0" data-r="${cod}.${c}.${v1 || ''}.${v2 || v1 || ''}">${txt}</a>`;
   };
   // Referência sem o nome do livro, como "(2:12)" ou "; 3:4": usa o livro citado antes na mesma linha
   // ou, se não houver, o único livro citado no subtítulo da seção. Se houver dúvida, não vira link.
-  const RE2 = new RegExp(RE.source + '|(\\(|;\\s|,\\s)(\\d{1,3}):(\\d{1,3})(?:[-–](\\d{1,3}))?(?!\\d)', 'g');
+  const RE2 = new RegExp(RE.source + '|(\\(|;\\s|,\\s)(\\d{1,3}):(\\d{1,3})(?:[-–](\\d{1,3})(?::\\d{1,3})?)?(?!\\d)', 'g');
   let secao = null;
   function cabecalho(t) {
     const cods = new Set(); String(t).replace(RE, (m, pre, nome) => { cods.add(NOMES[nome.replace(/\s/g, ' ')]); return m; });

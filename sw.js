@@ -3,8 +3,8 @@
 // - livros da Bíblia: usa a cópia guardada; se não tiver, busca e guarda
 // - biblioteca do Supabase e fontes: cópia guardada, atualizada em segundo plano
 // Dados do Supabase (login, progresso, anotações) nunca passam por aqui.
-const APP = 'bs-app-v6', BIBLIA = 'bs-biblia-v1', EXTRA = 'bs-extra-v1';
-const BASICOS = ['./', 'index.html', 'assets/app.css', 'assets/config.js', 'assets/comum.js', 'assets/biblia.js', 'assets/app.js'];
+const APP = 'bs-app-v7', BIBLIA = 'bs-biblia-v1', EXTRA = 'bs-extra-v1';
+const BASICOS = ['./', 'index.html', 'assets/app.css', 'assets/config.js', 'assets/comum.js', 'assets/biblia.js', 'assets/livros.js', 'assets/app.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(APP).then(c => c.addAll(BASICOS)).catch(() => {}).then(() => self.skipWaiting()));
