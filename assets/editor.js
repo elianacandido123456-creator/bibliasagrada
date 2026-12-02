@@ -173,17 +173,19 @@
     area().innerHTML = T.map(t => `<div class="card" style="margin-bottom:12px" data-tri="${esc(t.id)}">
         <div class="grade"><div><label>Título</label><input class="tTit" value="${esc(t.titulo)}" maxlength="120"></div>
         <div><label>Ordem na tela inicial</label><input class="tOrd" type="number" value="${t.ordem}"></div></div>
+        <label>Livros (linha pequena no cartão)</label><input class="tLiv" value="${esc(t.livros || '')}" maxlength="120" placeholder="Ex.: Josué a 1 Reis">
         <label>Descrição</label><input class="tDesc" value="${esc(t.descricao)}" maxlength="400">
         <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="tPub" ${t.publicado ? 'checked' : ''} style="width:22px;height:22px"> Publicada</label>
         <p class="mut">${P.filter(p => p.trilha_id === t.id).length} páginas · endereço: ${esc(t.id)}</p>
         <div class="linha-acoes"><button class="btn pri peq tSalvar">Salvar</button><button class="btn peq tDel">Excluir</button></div></div>`).join('') +
       `<div class="card"><h3 style="margin-top:0">+ Nova trilha</h3>
-        <div class="grade"><div><label>Título</label><input id="ntTit" maxlength="120" placeholder="Ex.: Êxodo e a Lei"></div><div><label>Endereço</label><input id="ntId" maxlength="40" placeholder="exodo"></div></div>
+        <div class="grade"><div><label>Título</label><input id="ntTit" maxlength="120" placeholder="Ex.: Deus liberta o seu povo"></div><div><label>Endereço</label><input id="ntId" maxlength="40" placeholder="exodo"></div></div>
+        <label>Livros (linha pequena)</label><input id="ntLiv" maxlength="120" placeholder="Ex.: Êxodo a Deuteronômio">
         <label>Descrição</label><input id="ntDesc" maxlength="400"><p class="erro" id="ntErro"></p><button class="btn pri" id="ntSalvar">Criar trilha</button></div>`;
     area().querySelectorAll('[data-tri]').forEach(c => {
       const id = c.dataset.tri;
       c.querySelector('.tSalvar').onclick = async () => {
-        const { error } = await sb.from('conteudo_trilhas').update({ titulo: c.querySelector('.tTit').value.trim(), descricao: c.querySelector('.tDesc').value.trim(), ordem: +c.querySelector('.tOrd').value || 0, publicado: c.querySelector('.tPub').checked }).eq('id', id);
+        const { error } = await sb.from('conteudo_trilhas').update({ titulo: c.querySelector('.tTit').value.trim(), descricao: c.querySelector('.tDesc').value.trim(), livros: c.querySelector('.tLiv').value.trim(), ordem: +c.querySelector('.tOrd').value || 0, publicado: c.querySelector('.tPub').checked }).eq('id', id);
         if (error) return alert(error.message);
         limparCache(); await carregar(); U.alertaRapido('Trilha salva ✓'); telaTrilhas();
       };
@@ -199,7 +201,7 @@
     $('ntSalvar').onclick = async () => {
       const id = $('ntId').value.trim(), titulo = $('ntTit').value.trim();
       if (!titulo || !/^[a-z0-9-]{2,40}$/.test(id)) return ($('ntErro').textContent = 'Preencha o título e um endereço válido (letras minúsculas, números e hífen).');
-      const { error } = await sb.from('conteudo_trilhas').insert({ id, titulo, descricao: $('ntDesc').value.trim(), ordem: Math.max(0, ...T.map(t => t.ordem)) + 1, publicado: false });
+      const { error } = await sb.from('conteudo_trilhas').insert({ id, titulo, descricao: $('ntDesc').value.trim(), livros: $('ntLiv').value.trim(), ordem: Math.max(0, ...T.map(t => t.ordem)) + 1, publicado: false });
       if (error) return ($('ntErro').textContent = /duplicate/i.test(error.message) ? 'Já existe uma trilha com este endereço.' : error.message);
       limparCache(); await carregar(); U.alertaRapido('Trilha criada (como não publicada) ✓'); telaTrilhas();
     };

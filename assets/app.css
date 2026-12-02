@@ -262,3 +262,24 @@ button.passo2{border:1px solid var(--lin);background:#fff;color:var(--ink)}
 .caps button.lido{background:var(--okc);border-color:#BFE3CD;color:var(--ok)}
 #capLido{width:100%}
 @media(max-width:760px){#lkBiblia,#lkPlanos{display:none!important}}
+
+/* leitor tela cheia no celular */
+.leitor-rodape{flex-direction:row;align-items:center;gap:8px}
+.leitor-rodape .btn{min-height:42px;padding:8px 14px;font-size:14px;white-space:nowrap}
+.leitor-rodape #capLido{flex:1;width:auto}
+.leitor-fim{margin-top:18px;padding-top:12px;border-top:1px solid var(--lin);font-family:Inter,sans-serif;font-size:13px}
+.leitor-fim .credito{font-size:.72rem;color:#7a8794;margin:6px 0 0}
+@media(max-width:760px){
+.biblia-modal{padding:0;align-items:stretch;z-index:60}
+.biblia-modal .leitor{max-width:none;width:100%;height:100dvh;max-height:100dvh;border-radius:0}
+.leitor-topo{padding:calc(8px + env(safe-area-inset-top)) 10px 8px}
+.leitor-topo .btn{width:38px;min-width:38px;height:38px}
+.leitor-topo h3{font-size:19px}
+.leitor-texto{flex:1;max-height:none;padding:12px 18px}
+.leitor-rodape{padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+}
+
+/* trilhas: livros + descrição */
+.passo2 .t .d{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13.5px;line-height:1.45;color:var(--mut);margin-top:3px;font-weight:400}
+.trilha .livros{display:block;font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--mut);margin-bottom:2px}
+p.livros{margin:0 0 -6px;font-size:13px;font-weight:600;color:var(--mut)}

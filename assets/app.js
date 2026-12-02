@@ -299,11 +299,11 @@
         const rotT = testa && (i === 0 || (typeof cam[i - 1].ordem === 'number' && (cam[i - 1].ordem < 10) !== (t.ordem < 10))) ? `<p class="testamento">${testa}</p>` : '';
         const n = t.paginas.filter(s => lidos.has(s)).length, tot = t.paginas.length, feito = tot && n === tot, prox = i === iProx;
         const rot = feito ? `Passo ${i + 1} · Concluído` : prox ? 'Seu próximo passo' : `Passo ${i + 1} · ${tot} ${tot === 1 ? 'página' : 'páginas'}`;
-        return rotT + `<a class="passo2${feito ? ' feito' : ''}${prox ? ' prox' : ''}" href="#t-${t.id}"><span class="l"><span class="n">${feito ? IC.ok : i + 1}</span><span class="t"><small>${rot}</small><b>${esc(t.titulo)}</b></span>${!feito && n ? `<span class="q">${n}/${tot}</span>` : ''}</span>${prox && n ? barra(n, tot) : ''}</a>`;
+        return rotT + `<a class="passo2${feito ? ' feito' : ''}${prox ? ' prox' : ''}" href="#t-${t.id}"><span class="l"><span class="n">${feito ? IC.ok : i + 1}</span><span class="t"><small>${rot}${t.livros ? ' · ' + esc(t.livros) : ''}</small><b>${esc(t.titulo)}</b>${t.descricao ? `<span class="d">${esc(t.descricao)}</span>` : ''}</span>${!feito && n ? `<span class="q">${n}/${tot}</span>` : ''}</span>${prox && n ? barra(n, tot) : ''}</a>`;
       }).join('')}</div>
       ${comp.length ? `<div class="secao-t"><h2>Para estudar junto</h2></div><p class="mut" style="margin:-4px 0 12px">Estes estudos atravessam toda a Bíblia. Leia junto com o caminho.</p>
         <div class="grade">${comp.map(t => { const n = t.paginas.filter(s => lidos.has(s)).length;
-          return `<a class="card trilha" style="text-decoration:none;color:inherit" href="#t-${t.id}"><h3>${esc(t.titulo)}</h3><p>${esc(t.descricao)}</p>${barra(n, t.paginas.length)}<p class="mut" style="margin:6px 0 0">${n} de ${t.paginas.length} lidas</p></a>`; }).join('')}</div>` : ''}
+          return `<a class="card trilha" style="text-decoration:none;color:inherit" href="#t-${t.id}">${t.livros ? `<small class="livros">${esc(t.livros)}</small>` : ''}<h3>${esc(t.titulo)}</h3><p>${esc(t.descricao)}</p>${barra(n, t.paginas.length)}<p class="mut" style="margin:6px 0 0">${n} de ${t.paginas.length} lidas</p></a>`; }).join('')}</div>` : ''}
       <div class="secao-t"><h2>Mais</h2></div>
       <div class="atalhos">
         <a class="atalho" href="#biblia"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg></span><span><b>Bíblia</b><small>Os 66 livros, capítulo por capítulo</small></span></a>
@@ -317,7 +317,7 @@
     const t = C.trilhas.find(x => x.id === id);
     if (!t) return inicio();
     const n = t.paginas.filter(s => lidos.has(s)).length;
-    app.innerHTML = `<p><a href="#inicio">← Início</a></p><h1>${esc(t.titulo)}</h1><p class="mut">${esc(t.descricao)}</p>
+    app.innerHTML = `<p><a href="#inicio">← Início</a></p>${t.livros ? `<p class="livros">${esc(t.livros)}</p>` : ''}<h1>${esc(t.titulo)}</h1><p class="mut">${esc(t.descricao)}</p>
       ${barra(n, t.paginas.length)}<p class="mut">${n} de ${t.paginas.length} lidas</p>
       ${(() => {
         let html = '', sec = null;

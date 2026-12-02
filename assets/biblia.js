@@ -60,7 +60,7 @@
     try { localStorage.setItem('bs-cap', cod + '.' + c); } catch (e) {}
     modal = document.createElement('div');
     modal.className = 'modal biblia-modal';
-    modal.innerHTML = `<div class="card leitor"><div class="leitor-topo"><button class="btn peq" data-nav="-1" aria-label="Capítulo anterior">◀</button><h3>${esc(inf.n)} ${c}</h3><button class="btn peq" data-nav="1" aria-label="Próximo capítulo">▶</button><button class="btn peq" data-fechar aria-label="Fechar">✕</button></div><div class="leitor-texto"><p class="mut">Carregando…</p></div><div class="leitor-rodape"><button type="button" class="btn" id="capLido"></button><p class="mut">📖 Abra também a sua Bíblia e leia o capítulo completo.</p><a class="btn" target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}${v1 ? '.' + v1 + (v2 && v2 !== v1 ? '-' + v2 : '') : ''}.ARC">Ler em outra versão (online)</a><p class="credito">${CREDITO}</p></div></div>`;
+    modal.innerHTML = `<div class="card leitor"><div class="leitor-topo"><button class="btn peq" data-nav="-1" aria-label="Capítulo anterior">◀</button><h3>${esc(inf.n)} ${c}</h3><button class="btn peq" data-nav="1" aria-label="Próximo capítulo">▶</button><button class="btn peq" data-fechar aria-label="Fechar">✕</button></div><div class="leitor-texto"><p class="mut">Carregando…</p></div><div class="leitor-rodape"><button type="button" class="btn" id="capLido"></button><a class="btn" target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}${v1 ? '.' + v1 + (v2 && v2 !== v1 ? '-' + v2 : '') : ''}.ARC">Outra versão</a></div></div>`;
     document.body.appendChild(modal);
     const bLido = modal.querySelector('#capLido'), chave = cod + '.' + c;
     const pintar = () => { const l = estaLido(chave); bLido.className = 'btn ' + (l ? 'ok' : 'pri'); bLido.textContent = l ? '✓ Capítulo lido' : 'Marcar capítulo como lido'; };
@@ -77,7 +77,7 @@
       if (!modal || !modal.contains(caixa)) return;
       const vs = L.c[c - 1] || [];
       const tit = L.t && L.t[c] ? `<p class="mut"><i>${esc(L.t[c])}</i></p>` : '';
-      caixa.innerHTML = tit + vs.map((t, i) => { const n = i + 1, on = v1 && n >= v1 && n <= (v2 || v1); return `<p class="vs${on ? ' on' : ''}" id="vs-${n}"><sup>${n}</sup> ${t ? verso(t) : `<span class="mut">Este versículo não está disponível nesta versão. <a target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}.${n}.ARC">Ler online</a></span>`}</p>`; }).join('');
+      caixa.innerHTML = tit + vs.map((t, i) => { const n = i + 1, on = v1 && n >= v1 && n <= (v2 || v1); return `<p class="vs${on ? ' on' : ''}" id="vs-${n}"><sup>${n}</sup> ${t ? verso(t) : `<span class="mut">Este versículo não está disponível nesta versão. <a target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}.${n}.ARC">Ler online</a></span>`}</p>`; }).join('') + `<div class="leitor-fim"><p class="mut">📖 Abra também a sua Bíblia e leia o capítulo completo.</p><p class="credito">${CREDITO}</p></div>`;
       if (v1) { const el = caixa.querySelector('#vs-' + v1); if (el) el.scrollIntoView({ block: 'center' }); }
     } catch (e) {
       caixa.innerHTML = '<p class="mut">Não foi possível abrir este texto agora. Verifique a internet e tente de novo (depois de aberto uma vez, ele fica disponível offline).</p>';
