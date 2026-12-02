@@ -119,3 +119,11 @@ a.ref:hover{text-decoration-style:solid}
 .leitor-rodape p{margin:0}
 
 .leitor-rodape .credito{font-size:.72rem;color:#7a8794}
+/* Linha do tempo numerada e caminho de estudos */
+.tempo{align-items:center}
+.tempo em{display:block;font-style:normal;font-size:12px;font-weight:700;color:var(--az);margin-bottom:2px}
+.tempo span em{color:#b4c0cc}
+.tempo .seta{flex:none;color:#b4c0cc;font-weight:400}
+.trilha .passo{display:inline-block;font-size:13px;font-weight:700;color:#fff;background:var(--az);border-radius:999px;padding:2px 10px;margin:0 8px 8px 0}
+.trilha .proxtag{display:inline-block;font-size:13px;font-weight:700;color:#10243a;background:var(--ouro);border-radius:999px;padding:2px 10px;margin-bottom:8px}
+.trilha.prox{border-left-color:var(--ouro);box-shadow:0 0 0 2px var(--ouro)}

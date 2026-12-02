@@ -15,14 +15,24 @@
   };
   const caixaLembrar = () => `<label style="display:flex;gap:10px;align-items:center;font-weight:400;margin:14px 0 4px"><input type="checkbox" id="lembrar" ${lembrar() ? 'checked' : ''} style="width:22px;height:22px;accent-color:var(--az)"> Manter-me conectado neste aparelho</label>`;
 
+  // Linha do tempo: [rótulo, título EXATO da página]. Só vira link se a página com esse título existir.
   const LINHA_TEMPO = [
-    ['Criação', 'a-criacao'], ['A queda', 'adao-e-eva'], ['Dilúvio', 'noe'], ['Babel', 'a-torre-de-babel'],
-    ['Abraão', 'abraao'], ['Isaque', 'isaque-e-rebeca'], ['Jacó', 'jaco'], ['José', 'jose'],
-    ['Êxodo'], ['Juízes'], ['Reis'], ['Profetas'], ['Exílio'], ['Retorno'], ['400 anos'],
-    ['Jesus nasce', 'j-o-nascimento-e-a-infancia-de-jesus'], ['A cruz', 'j-prisao-julgamentos-e-crucificacao'],
-    ['Ressurreição', 'j-a-ressurreicao-e-a-ascensao'], ['A Igreja', 'j-pentecostes-e-o-nascimento-da-igreja'],
-    ['A volta', 'j-a-volta-de-jesus']
+    ['Criação', 'A Criação'], ['A queda', 'Adão e Eva'], ['Dilúvio', 'Noé'], ['Babel', 'A Torre de Babel'],
+    ['Abraão', 'Abraão'], ['Isaque', 'Isaque e Rebeca'], ['Jacó', 'Jacó'], ['José', 'José'],
+    ['Êxodo', 'Moisés'], ['Conquista', 'Josué'], ['Juízes', 'Juízes'], ['1º rei', 'Saul'], ['Davi', 'Davi'],
+    ['Salomão', 'Salomão'], ['Reino dividido', 'O reino dividido'], ['Queda de Israel', 'Samaria'],
+    ['Exílio', 'Babilônia'], ['Retorno', 'A volta do exílio'], ['400 anos', 'Malaquias'],
+    ['Jesus nasce', '#j-o-nascimento-e-a-infancia-de-jesus'], ['A cruz', '#j-prisao-julgamentos-e-crucificacao'],
+    ['Ressurreição', '#j-a-ressurreicao-e-a-ascensao'], ['A Igreja', '#j-pentecostes-e-o-nascimento-da-igreja'],
+    ['A volta', '#j-a-volta-de-jesus']
   ];
+  // "#slug" = página pelo endereço; senão, pelo título exato (sem acento/maiúscula), nunca por apelido.
+  function slugDoTempo(alvo) {
+    if (alvo.startsWith('#')) return C.paginas[alvo.slice(1)] ? alvo.slice(1) : null;
+    const n = norm(alvo);
+    return Object.keys(C.paginas).find(sl => norm(C.paginas[sl].titulo) === n) || null;
+  }
+  const COMPLEMENTAR = 50; // trilhas com ordem >= 50 ficam em "Para estudar junto"
 
   // ---------------- início ----------------
   async function init() {
@@ -180,16 +190,22 @@
         <p class="mut">Você já leu ${lidos.size} de ${total} páginas.</p>${barra(lidos.size, total, 'ouro')}
         ${up ? `<p style="margin:12px 0 0"><a class="btn pri" href="#p-${ultima}">Continuar: ${esc(up.titulo)} →</a></p>` : ''}
       </section>
-      <h2>Linha do tempo</h2>
-      <p class="mut">Toque num ponto da história para abrir.</p>
-      <div class="tempo">${LINHA_TEMPO.map(([t, s]) => s && C.paginas[s]
-        ? `<a href="#p-${s}">${esc(t)}</a>` : `<span>${esc(t)}<small>em breve</small></span>`).join('')}</div>
-      <h2>Estudos</h2>
-      <div class="grade">
-        ${C.trilhas.map(t => {
+      <h2>Linha do tempo da Bíblia</h2>
+      <p class="mut">A história em ordem, do começo ao fim. Toque num ponto para abrir.</p>
+      <div class="tempo">${LINHA_TEMPO.map(([t, alvo], i) => { const s = slugDoTempo(alvo);
+        return (i ? '<b class="seta" aria-hidden="true">→</b>' : '') + (s ? `<a href="#p-${s}"><em>${i + 1}</em>${esc(t)}</a>` : `<span><em>${i + 1}</em>${esc(t)}<small>em breve</small></span>`); }).join('')}</div>
+      <h2>Estudos: siga o caminho</h2>
+      <p class="mut">Para aprender em ordem, comece pelo Passo 1. Você pode abrir qualquer estudo quando quiser.</p>
+      ${(() => {
+        const cart = (t, passo, prox) => {
           const n = t.paginas.filter(s => lidos.has(s)).length;
-          return `<a class="card trilha" style="text-decoration:none;color:inherit" href="#t-${t.id}"><h3>${esc(t.titulo)}</h3><p>${esc(t.descricao)}</p>${barra(n, t.paginas.length)}<p class="mut" style="margin:6px 0 0">${n} de ${t.paginas.length} lidas</p></a>`;
-        }).join('')}
+          return `<a class="card trilha${prox ? ' prox' : ''}" style="text-decoration:none;color:inherit" href="#t-${t.id}">${passo ? `<span class="passo">Passo ${passo}</span>` : ''}${prox ? '<span class="proxtag">👉 Seu próximo passo</span>' : ''}<h3>${esc(t.titulo)}</h3><p>${esc(t.descricao)}</p>${barra(n, t.paginas.length)}<p class="mut" style="margin:6px 0 0">${n} de ${t.paginas.length} lidas</p></a>`;
+        };
+        const cam = C.trilhas.filter(t => !(t.ordem >= COMPLEMENTAR)), comp = C.trilhas.filter(t => t.ordem >= COMPLEMENTAR);
+        const iProx = cam.findIndex(t => t.paginas.length && t.paginas.some(s => !lidos.has(s)));
+        return `<div class="grade">${cam.map((t, i) => cart(t, i + 1, i === iProx)).join('')}</div>` +
+          (comp.length ? `<h2>📚 Para estudar junto</h2><p class="mut">Estes estudos atravessam toda a Bíblia. Leia junto com o caminho, quando quiser.</p><div class="grade">${comp.map(t => cart(t, 0, false)).join('')}` : '<div class="grade">');
+      })()}
         <a class="card trilha" style="text-decoration:none;color:inherit;border-left-color:var(--ouro)" href="#plano"><h3>📅 ${esc(C.plano.titulo)}</h3><p>Uma leitura por semana, com espaço para anotar o que Deus falar com você.</p>${barra(feitas, nSem, 'ouro')}<p class="mut" style="margin:6px 0 0">${feitas} de ${nSem} semanas</p></a>
         <a class="card trilha" style="text-decoration:none;color:inherit;border-left-color:#9aa8b6" href="#explorar"><h3>🔎 Explorar</h3><p>Pessoas, temas e lugares da Bíblia, todos ligados entre si. Busque por qualquer assunto.</p></a>
       </div>`;

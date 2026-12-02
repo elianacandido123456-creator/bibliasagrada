@@ -134,7 +134,7 @@
     const paginas = {};
     paginasRows.forEach(r => { paginas[r.slug] = { titulo: r.titulo, subtitulo: r.subtitulo, tipo: r.tipo, trilha: r.trilha_id, secao: r.secao, ordem: r.ordem, aliases: r.aliases || [], md: r.md, publicado: r.publicado }; });
     const T = trilhas.slice().sort((a, b) => a.ordem - b.ordem).map(t => ({
-      id: t.id, titulo: t.titulo, descricao: t.descricao, publicado: t.publicado,
+      id: t.id, titulo: t.titulo, descricao: t.descricao, publicado: t.publicado, ordem: t.ordem,
       paginas: paginasRows.filter(r => r.trilha_id === t.id).sort((a, b) => a.ordem - b.ordem || a.titulo.localeCompare(b.titulo)).map(r => r.slug)
     }));
     const cfg = Object.fromEntries((config || []).map(c => [c.chave, c.valor]));
@@ -158,7 +158,7 @@
     const { data: versao, error } = await sb.rpc('conteudo_versao');
     if (error) return carregarArquivo();
     if (!forcar) {
-      try { const c = JSON.parse(localStorage.getItem('bs-conteudo') || 'null'); if (c && c.v === versao) return c.c; } catch (e) {}
+      try { const c = JSON.parse(localStorage.getItem('bs-conteudo') || 'null'); if (c && c.v === versao + '|2') return c.c; } catch (e) {}
     }
     const [t, p, s, cfg] = await Promise.all([
       sb.from('conteudo_trilhas').select('*'),
@@ -168,7 +168,7 @@
     ]);
     if (t.error || p.error || !t.data.length) return carregarArquivo();
     const conteudo = montarConteudo(t.data, p.data, s.data || [], cfg.data || []);
-    try { localStorage.setItem('bs-conteudo', JSON.stringify({ v: versao, c: conteudo })); } catch (e) {}
+    try { localStorage.setItem('bs-conteudo', JSON.stringify({ v: versao + '|2', c: conteudo })); } catch (e) {}
     return conteudo;
   }
 
