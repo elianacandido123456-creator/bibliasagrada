@@ -71,7 +71,7 @@
     ['Jesus nasce', '#j-o-nascimento-e-a-infancia-de-jesus'], ['A cruz', '#j-prisao-julgamentos-e-crucificacao'],
     ['Ressurreição', '#j-a-ressurreicao-e-a-ascensao'], ['A Igreja', '#j-pentecostes-e-o-nascimento-da-igreja'],
     ['Estêvão', 'Estêvão'], ['Paulo', 'Paulo'], ['Aos gentios', 'Cornélio'], ['Roma', 'Roma'],
-    ['A volta', '#j-a-volta-de-jesus']
+    ['A volta', '#j-a-volta-de-jesus'], ['Tudo novo', 'O Novo Céu e a Nova Terra']
   ];
   // "#slug" = página pelo endereço; senão, pelo título exato (sem acento/maiúscula), nunca por apelido.
   function slugDoTempo(alvo) {
