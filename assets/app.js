@@ -71,7 +71,7 @@
     ['Jesus nasce', '#j-o-nascimento-e-a-infancia-de-jesus'], ['A cruz', '#j-prisao-julgamentos-e-crucificacao'],
     ['Ressurreição', '#j-a-ressurreicao-e-a-ascensao'], ['A Igreja', '#j-pentecostes-e-o-nascimento-da-igreja'],
     ['Estêvão', 'Estêvão'], ['Paulo', 'Paulo'], ['Aos gentios', 'Cornélio'], ['Roma', 'Roma'],
-    ['A volta', '#j-a-volta-de-jesus'], ['Tudo novo', 'O Novo Céu e a Nova Terra']
+    ['A volta', '#j-a-volta-de-jesus', 1], ['Tudo novo', 'O Novo Céu e a Nova Terra', 1]
   ];
   // "#slug" = página pelo endereço; senão, pelo título exato (sem acento/maiúscula), nunca por apelido.
   function slugDoTempo(alvo) {
@@ -131,11 +131,10 @@
     enviarFila();
     if (window.BS_BIBLIA) {
       BS_BIBLIA.estaLido = k => capsLidos.has(k);
-      document.addEventListener('bs-cap', async e => { await marcar('cap', e.detail.chave, e.detail.lido); e.detail.depois(); const h = location.hash; if (h === '#plano' || h === '#biblia') rota(); });
+      document.addEventListener('bs-cap', async e => { await marcar('cap', e.detail.chave, e.detail.lido); e.detail.depois(); const h = location.hash; if (h === '#biblia' && refrescarBiblia) refrescarBiblia(); else if (h === '#plano' || h === '#biblia') rota(); });
     }
     try { (JSON.parse(localStorage.getItem('bs-dias') || '[]')).forEach(d => diasLeitura.add(d)); } catch (e) {}
-    $('navBaixo').classList.remove('oculto');
-    ['lkBiblia', 'lkPlanos'].forEach(id => $(id) && $(id).classList.remove('oculto'));
+    $('navBaixo').classList.remove('oculto'); $('menuTopo').classList.remove('oculto');
     window.addEventListener('hashchange', rota);
     rota();
   }
@@ -223,7 +222,8 @@
     else if (h === 'conta') conta();
     else inicio();
     const r = h.startsWith('t-') || h.startsWith('p-') ? 'inicio' : h;
-    document.querySelectorAll('#navBaixo [data-r]').forEach(a => a.classList.toggle('ativo', a.dataset.r === r));
+    document.querySelectorAll('#navBaixo [data-r],#menuTopo [data-r]').forEach(a => a.classList.toggle('ativo', a.dataset.r === r));
+    app.dataset.tela = h.startsWith('t-') ? 'trilha' : h.startsWith('p-') ? 'pagina' : ['plano', 'biblia', 'explorar', 'conta'].includes(h) ? h : 'inicio';
     window.scrollTo(0, 0);
   }
 
@@ -277,7 +277,7 @@
     const tempoAtual = (() => { // ponto da linha do tempo mais adiantado já lido
       let k = -1; LINHA_TEMPO.forEach(([, alvo], i) => { const s = slugDoTempo(alvo); if (s && lidos.has(s)) k = i; }); return k;
     })();
-    app.innerHTML = `
+    app.innerHTML = `<div class="ini"><div class="b-sem">
       <section class="ola"><div><p>${esc(dataTxt.charAt(0).toUpperCase() + dataTxt.slice(1))}</p><h1>${saud}, ${primeiro}</h1></div>
         <a class="avatar" href="#conta" aria-label="Minha conta">${esc(primeiro.charAt(0) || '?')}</a></section>
       <section class="semanal">
@@ -286,30 +286,31 @@
         <p class="dica">${nDias >= 4 ? 'Meta da semana alcançada! Continue firme.' : 'Estudar a Palavra pelo menos 4 dias por semana faz diferença.'}</p>
         ${up ? `<a class="continuar" href="#p-${ultima}"><span><small>Continuar de onde parou</small><b>${esc(up.titulo)}${tUp ? ' · ' + esc(tUp.titulo) : ''}</b></span>${IC.seta}</a>`
           : (iProx >= 0 ? `<a class="continuar" href="#t-${cam[iProx].id}"><span><small>Comece por aqui</small><b>${esc(cam[iProx].titulo)}</b></span>${IC.seta}</a>` : '')}
-      </section>
-      <div class="secao-t"><h2>${st ? 'Hoje no seu plano' : 'Plano de leitura'}</h2><a href="#plano">${st ? 'Ver plano' : 'Escolher'}</a></div>
+      </section></div>
+      <div class="b-lado"><div class="b-plano"><div class="secao-t"><h2>${st ? 'Hoje no seu plano' : 'Plano de leitura'}</h2><a href="#plano">${st ? 'Ver plano' : 'Escolher'}</a></div>
       ${st ? `<div class="caminho" id="hojePlano">${st.pend.length ? st.hoje.slice(0, 3).map(linhaItem).join('') : '<p class="mut">Plano concluído! 🎉 Escolha o próximo.</p>'}</div><p class="mut" style="margin:8px 0 0">${esc(st.pl.titulo)} · dia ${st.dia} de ${st.D}${st.atrasados > st.porDia ? ` · ${st.atrasados} atrasadas` : ''}</p>`
-        : `<a class="atalho" href="#plano"><span class="ico">${IC.cal}</span><span><b>Escolha um plano de leitura</b><small>A Bíblia em ordem, a Bíblia inteira, o Novo Testamento e mais</small></span></a>`}
-      <div class="secao-t"><h2>Linha do tempo da Bíblia</h2></div>
-      <div class="tempo">${LINHA_TEMPO.map(([t, alvo], i) => { const s = slugDoTempo(alvo);
-        return s ? `<a href="#p-${s}" class="${i === tempoAtual ? 'atual' : ''}"><em>${i + 1}</em>${esc(t)}</a>` : `<span><em>${i + 1}</em>${esc(t)}<small>em breve</small></span>`; }).join('')}</div>
-      <div class="secao-t"><h2>Seu caminho</h2></div>
+        : `<a class="atalho" href="#plano"><span class="ico">${IC.cal}</span><span><b>Escolha um plano de leitura</b><small>A Bíblia em ordem, a Bíblia inteira, o Novo Testamento e mais</small></span></a>`}</div>
+      <div class="b-mais"><div class="secao-t"><h2>Mais</h2></div>
+      <div class="atalhos">
+        <a class="atalho" href="#biblia"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg></span><span><b>Bíblia</b><small>Os 66 livros, capítulo por capítulo</small></span></a>
+        <a class="atalho" href="#explorar"><span class="ico">${IC.lupa}</span><span><b>Explorar</b><small>Pessoas, temas e lugares ligados entre si</small></span></a>
+      </div></div></div>
+      <div class="b-tempo"><div class="secao-t"><h2>Linha do tempo da Bíblia</h2></div>
+      <div class="tempo">${LINHA_TEMPO.map(([t, alvo, prom], i) => { const s = slugDoTempo(alvo), pr = prom ? '<small class="prom">promessa</small>' : '';
+        return s ? `<a href="#p-${s}" class="${i === tempoAtual ? 'atual' : ''}${prom ? ' promessa' : ''}"><em>${i + 1}</em>${esc(t)}${pr}</a>` : `<span><em>${i + 1}</em>${esc(t)}<small>em breve</small></span>`; }).join('')}</div></div>
+      <div class="b-cam"><div class="secao-t"><h2>Seu caminho</h2></div>
       <p class="mut" style="margin:-4px 0 12px">Para aprender em ordem, siga os passos. Você pode abrir qualquer estudo quando quiser.</p>
-      <div class="caminho">${cam.map((t, i) => {
+      <div class="caminho" id="caminho">${cam.map((t, i) => {
         const testa = typeof t.ordem === 'number' ? (t.ordem < 10 ? 'Antigo Testamento' : 'Novo Testamento') : '';
         const rotT = testa && (i === 0 || (typeof cam[i - 1].ordem === 'number' && (cam[i - 1].ordem < 10) !== (t.ordem < 10))) ? `<p class="testamento">${testa}</p>` : '';
         const n = t.paginas.filter(s => lidos.has(s)).length, tot = t.paginas.length, feito = tot && n === tot, prox = i === iProx;
         const rot = feito ? `Passo ${i + 1} · Concluído` : prox ? 'Seu próximo passo' : `Passo ${i + 1} · ${tot} ${tot === 1 ? 'página' : 'páginas'}`;
         return rotT + `<a class="passo2${feito ? ' feito' : ''}${prox ? ' prox' : ''}" href="#t-${t.id}"><span class="l"><span class="n">${feito ? IC.ok : i + 1}</span><span class="t"><small>${rot}${t.livros ? ' · ' + esc(t.livros) : ''}</small><b>${esc(t.titulo)}</b>${t.descricao ? `<span class="d">${esc(t.descricao)}</span>` : ''}</span>${!feito && n ? `<span class="q">${n}/${tot}</span>` : ''}</span>${prox && n ? barra(n, tot) : ''}</a>`;
-      }).join('')}</div>
-      ${comp.length ? `<div class="secao-t"><h2>Para estudar junto</h2></div><p class="mut" style="margin:-4px 0 12px">Estes estudos atravessam toda a Bíblia. Leia junto com o caminho.</p>
+      }).join('')}</div></div>
+      ${comp.length ? `<div class="b-comp"><div class="secao-t"><h2>Para estudar junto</h2></div><p class="mut" style="margin:-4px 0 12px">Estes estudos atravessam toda a Bíblia. Leia junto com o caminho.</p>
         <div class="grade">${comp.map(t => { const n = t.paginas.filter(s => lidos.has(s)).length;
-          return `<a class="card trilha" style="text-decoration:none;color:inherit" href="#t-${t.id}">${t.livros ? `<small class="livros">${esc(t.livros)}</small>` : ''}<h3>${esc(t.titulo)}</h3><p>${esc(t.descricao)}</p>${barra(n, t.paginas.length)}<p class="mut" style="margin:6px 0 0">${n} de ${t.paginas.length} lidas</p></a>`; }).join('')}</div>` : ''}
-      <div class="secao-t"><h2>Mais</h2></div>
-      <div class="atalhos">
-        <a class="atalho" href="#biblia"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg></span><span><b>Bíblia</b><small>Os 66 livros, capítulo por capítulo</small></span></a>
-        <a class="atalho" href="#explorar"><span class="ico">${IC.lupa}</span><span><b>Explorar</b><small>Pessoas, temas e lugares ligados entre si</small></span></a>
-      </div>`;
+          return `<a class="card trilha" style="text-decoration:none;color:inherit" href="#t-${t.id}">${t.livros ? `<small class="livrostxt">${esc(t.livros)}</small>` : ''}<h3>${esc(t.titulo)}</h3><p>${esc(t.descricao)}</p>${barra(n, t.paginas.length)}<p class="mut" style="margin:6px 0 0">${n} de ${t.paginas.length} lidas</p></a>`; }).join('')}</div></div>` : ''}
+</div>`;
     ligarCaps(app);
   }
 
@@ -318,7 +319,7 @@
     const t = C.trilhas.find(x => x.id === id);
     if (!t) return inicio();
     const n = t.paginas.filter(s => lidos.has(s)).length;
-    app.innerHTML = `<p><a href="#inicio">← Início</a></p>${t.livros ? `<p class="livros">${esc(t.livros)}</p>` : ''}<h1>${esc(t.titulo)}</h1><p class="mut">${esc(t.descricao)}</p>
+    app.innerHTML = `<p><a href="#inicio">← Início</a></p>${t.livros ? `<p class="livrostxt">${esc(t.livros)}</p>` : ''}<h1>${esc(t.titulo)}</h1><p class="mut">${esc(t.descricao)}</p>
       ${barra(n, t.paginas.length)}<p class="mut">${n} de ${t.paginas.length} lidas</p>
       ${(() => {
         let html = '', sec = null;
@@ -359,7 +360,12 @@
     const cit = [...(citadoPor[sl] || [])];
     const lido = lidos.has(sl);
     marcarDia();
-    app.innerHTML = `<div class="pagina">
+    let secI = null;
+    const indice = t.paginas.map((s, k) => { const q = C.paginas[s], sc = q.secao || '';
+      const h = sc !== secI ? `<p class="ind-sec">${esc(sc.replace(/\s*\(.*\)\s*$/, ''))}</p>` : ''; secI = sc;
+      return h + `<a href="#p-${s}" class="${s === sl ? 'on' : ''}${lidos.has(s) ? ' lido' : ''}"><i>${lidos.has(s) ? '✓' : s === sl ? '•' : ''}</i>${esc(q.titulo)}</a>`; }).join('');
+    const nT = t.paginas.filter(s => lidos.has(s)).length;
+    app.innerHTML = `<div class="pag-g"><nav class="pag-ind" aria-label="Páginas da trilha"><div class="card"><a class="ind-tit" href="#t-${t.id}"><small>${t.livros ? esc(t.livros) : 'Trilha'}</small>${esc(t.titulo)}</a>${barra(nT, t.paginas.length)}${indice}</div></nav><div class="pagina">
       <div class="pg-topo"><a class="voltar" href="#t-${t.id}" aria-label="Voltar para ${esc(t.titulo)}">${IC.volta}</a><span class="onde">${esc(t.titulo)} · ${i + 1} de ${t.paginas.length}</span><span style="width:44px"></span></div>
       <div class="pg-prog"><i style="width:${pct(i + 1, t.paginas.length)}%"></i></div>
       <div class="chips"><span class="chip">${TIPO_ROTULO[p.tipo]}</span>${p.secao ? `<span class="chip cinza">${esc(p.secao)}</span>` : ''}</div>
@@ -374,8 +380,11 @@
         <a class="btn" href="#secNota" aria-label="Minhas anotações">${IC.lapis}</a>
         <button class="btn ${lido ? 'ok' : 'pri'}" id="btLido">${lido ? '✓ Lida' : 'Marcar como lida'}</button>
         ${prox ? `<a class="btn" href="#p-${prox}" aria-label="Próxima página">${IC.seta}</a>` : ''}
-      </div></div>`;
+      </div></div><aside class="pag-lig" id="pagLig"></aside></div>`;
     arrumarConteudo($('conteudo'));
+    const lig = app.querySelector('.ligacoes');
+    if (lig) { const tit = lig.previousElementSibling; $('pagLig').innerHTML = `<div class="card"><p class="rot-lig">Ligações</p>${lig.outerHTML}</div>`; lig.classList.add('lig-orig'); if (tit) tit.classList.add('lig-orig'); }
+    const atual = app.querySelector('.pag-ind a.on'), cx = app.querySelector('.pag-ind .card'); if (atual && cx && atual.offsetTop > cx.clientHeight - 80) cx.scrollTop = atual.offsetTop - cx.clientHeight / 2;
         document.querySelector('.barra-acao a[href="#secNota"]').onclick = e => { e.preventDefault(); $('secNota').scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => $('nota').focus(), 400); };
     $('btLido').onclick = async () => {
       const novo = !lidos.has(sl);
@@ -489,21 +498,41 @@
 
   // ---------------- Bíblia: livros e capítulos ----------------
   let livroAberto = null;
+  const LARGO = () => matchMedia('(min-width:1100px)').matches;
+  let refrescarBiblia = null;
   function bibliaTela() {
     const B = window.BS_BIBLIA; if (!B) { app.innerHTML = '<p>Leitor indisponível.</p>'; return; }
     let ult = null; try { ult = localStorage.getItem('bs-cap'); } catch (e) {}
+    const largo = LARGO(), atual = largo ? (ult || 'GEN.1') : null;
+    if (largo && !livroAberto) livroAberto = atual.split('.')[0];
     const bloco = (tit, livros) => `<div class="secao-t"><h2>${tit}</h2></div><div class="livros">${livros.map(([c, n, k]) => {
       const lid = Array.from({ length: k }, (_, i) => c + '.' + (i + 1)).filter(x => capsLidos.has(x)).length;
       return `<button type="button" class="livro${livroAberto === c ? ' aberto' : ''}${lid === k ? ' completo' : ''}" data-livro="${c}"><b>${esc(n)}</b><small>${lid ? lid + '/' : ''}${k} cap.</small></button>
-        ${livroAberto === c ? `<div class="caps">${Array.from({ length: k }, (_, i) => `<button type="button" class="${capsLidos.has(c + '.' + (i + 1)) ? 'lido' : ''}" data-cap="${c}.${i + 1}" aria-label="${esc(n)} ${i + 1}">${i + 1}</button>`).join('')}</div>` : ''}`;
+        ${livroAberto === c ? `<div class="caps">${Array.from({ length: k }, (_, i) => { const ch = c + '.' + (i + 1); return `<button type="button" class="${capsLidos.has(ch) ? 'lido' : ''}${largo && ch === (localStorage.getItem('bs-cap') || atual) ? ' atual' : ''}" data-cap="${ch}" aria-label="${esc(n)} ${i + 1}">${i + 1}</button>`; }).join('')}</div>` : ''}`;
     }).join('')}</div>`;
-    app.innerHTML = `<div class="pg-topo"><a class="voltar" href="#inicio" aria-label="Voltar">${IC.volta}</a><span class="onde">Bíblia · Bíblia Livre</span><span style="width:44px"></span></div>
-      ${ult ? `<a class="continuar" style="border:1px solid var(--lin);margin-bottom:8px" href="#biblia" id="contLer"><span><small>Continuar lendo</small><b>${esc(B.nomeCap(ult))}</b></span>${IC.seta}</a>` : ''}
+    const lista = () => `${!largo && ult ? `<a class="continuar" style="border:1px solid var(--lin);margin-bottom:8px" href="#biblia" id="contLer"><span><small>Continuar lendo</small><b>${esc(B.nomeCap(ult))}</b></span>${IC.seta}</a>` : ''}
       ${bloco('Antigo Testamento', B.LIVROS.slice(0, 39))}${bloco('Novo Testamento', B.LIVROS.slice(39))}`;
-    if ($('contLer')) $('contLer').onclick = e => { e.preventDefault(); const [c, n] = ult.split('.'); B.abrir(c, +n, 0, 0); };
-    app.querySelectorAll('[data-livro]').forEach(b => b.onclick = () => { livroAberto = livroAberto === b.dataset.livro ? null : b.dataset.livro; const y = scrollY; bibliaTela(); scrollTo(0, y); });
-    ligarCaps(app);
+    const ligar = el => {
+      if ($('contLer')) $('contLer').onclick = e => { e.preventDefault(); const [c, n] = ult.split('.'); B.abrir(c, +n, 0, 0); };
+      el.querySelectorAll('[data-livro]').forEach(b => b.onclick = () => { livroAberto = livroAberto === b.dataset.livro ? null : b.dataset.livro; desenharLista(); });
+      ligarCaps(el);
+    };
+    let desenharLista;
+    if (!largo) {
+      B.painel = null; refrescarBiblia = null;
+      desenharLista = () => { const y = scrollY; bibliaTela(); scrollTo(0, y); };
+      app.innerHTML = `<div class="pg-topo"><a class="voltar" href="#inicio" aria-label="Voltar">${IC.volta}</a><span class="onde">Bíblia · Bíblia Livre</span><span style="width:44px"></span></div>${lista()}`;
+      ligar(app); return;
+    }
+    app.innerHTML = `<h1 class="tit-tela">Bíblia</h1><div class="bib-g"><div class="bib-lista" id="bibLista"></div><div class="bib-leitor" id="bibLeitor"></div></div>`;
+    desenharLista = () => { const el = $('bibLista'); if (!el) return; const y = el.scrollTop; el.innerHTML = lista(); ligar(el); el.scrollTop = y; };
+    desenharLista();
+    const a = $('bibLista').querySelector('.caps .atual'); if (a) $('bibLista').scrollTop = a.offsetTop - 160;
+    refrescarBiblia = desenharLista;
+    B.painel = $('bibLeitor');
+    const [c, n] = atual.split('.'); B.abrir(c, +n, 0, 0);
   }
+  document.addEventListener('bs-abriu', e => { if (refrescarBiblia && location.hash === '#biblia') { livroAberto = e.detail.cod; refrescarBiblia(); } });
 
   function conta() {
     app.innerHTML = `<p><a href="#inicio">← Início</a></p><h1>Minha conta</h1>
@@ -535,7 +564,7 @@
   function explorar() {
     indiceBusca ||= Object.entries(C.paginas).map(([s, p]) => [s, p, norm(p.titulo + ' ' + p.md)]);
     const grupos = [['pessoa', '👤 Pessoas'], ['tema', '🧵 Temas'], ['lugar', '📍 Lugares'], ['estudo', '✝️ Estudos sobre Jesus']];
-    app.innerHTML = `<p><a href="#inicio">← Início</a></p><h1>🔎 Explorar</h1>
+    app.innerHTML = `<p><a href="#inicio">← Início</a></p><h1>Explorar</h1>
       <div class="busca"><input id="q" type="search" placeholder="Busque: graça, Abraão, cordeiro, Egito…" autocomplete="off"></div>
       <div id="res"></div>`;
     const render = () => {

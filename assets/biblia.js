@@ -50,37 +50,41 @@
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const verso = t => esc(t).replace(/\{([^}]*)\}/g, '<i class="add">$1</i>');
 
-  let modal = null;
+  let modal = null, vez = 0;
   function fechar() { if (modal) { modal.remove(); modal = null; document.removeEventListener('keydown', tecla); } }
   function tecla(e) { if (e.key === 'Escape') fechar(); }
 
   async function abrir(cod, c, v1, v2) {
     fechar();
-    const inf = INFO[cod];
+    const inf = INFO[cod], minha = ++vez;
     try { localStorage.setItem('bs-cap', cod + '.' + c); } catch (e) {}
-    modal = document.createElement('div');
-    modal.className = 'modal biblia-modal';
-    modal.innerHTML = `<div class="card leitor"><div class="leitor-topo"><button class="btn peq" data-nav="-1" aria-label="Capítulo anterior">◀</button><h3>${esc(inf.n)} ${c}</h3><button class="btn peq" data-nav="1" aria-label="Próximo capítulo">▶</button><button class="btn peq" data-fechar aria-label="Fechar">✕</button></div><div class="leitor-texto"><p class="mut">Carregando…</p></div><div class="leitor-rodape"><button type="button" class="btn" id="capLido"></button><a class="btn" target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}${v1 ? '.' + v1 + (v2 && v2 !== v1 ? '-' + v2 : '') : ''}.ARC">Outra versão</a></div></div>`;
-    document.body.appendChild(modal);
-    const bLido = modal.querySelector('#capLido'), chave = cod + '.' + c;
+    const painel = window.BS_BIBLIA.painel, emPainel = painel && document.body.contains(painel) && matchMedia('(min-width:1100px)').matches;
+    const card = document.createElement('div');
+    card.className = 'card leitor' + (emPainel ? ' no-painel' : '');
+    card.innerHTML = `<div class="leitor-topo"><button class="btn peq" data-nav="-1" aria-label="Capítulo anterior">◀</button><h3>${esc(inf.n)} ${c}</h3><button class="btn peq" data-nav="1" aria-label="Próximo capítulo">▶</button>${emPainel ? '' : '<button class="btn peq" data-fechar aria-label="Fechar">✕</button>'}</div><div class="leitor-texto"><p class="mut">Carregando…</p></div><div class="leitor-rodape"><button type="button" class="btn" id="capLido"></button><a class="btn" target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}${v1 ? '.' + v1 + (v2 && v2 !== v1 ? '-' + v2 : '') : ''}.ARC">Outra versão</a></div>`;
+    if (emPainel) { painel.innerHTML = ''; painel.appendChild(card); document.dispatchEvent(new CustomEvent('bs-abriu', { detail: { cod, c } })); }
+    else {
+      modal = document.createElement('div'); modal.className = 'modal biblia-modal'; modal.appendChild(card);
+      document.body.appendChild(modal); document.addEventListener('keydown', tecla);
+      modal.addEventListener('click', e => { if (e.target === modal || e.target.closest('[data-fechar]')) fechar(); });
+    }
+    const bLido = card.querySelector('#capLido'), chave = cod + '.' + c;
     const pintar = () => { const l = estaLido(chave); bLido.className = 'btn ' + (l ? 'ok' : 'pri'); bLido.textContent = l ? '✓ Capítulo lido' : 'Marcar capítulo como lido'; };
     if (!window.BS_BIBLIA.estaLido) bLido.remove(); else { pintar(); bLido.onclick = () => { document.dispatchEvent(new CustomEvent('bs-cap', { detail: { chave, lido: !estaLido(chave), depois: pintar } })); }; }
-    document.addEventListener('keydown', tecla);
-    modal.addEventListener('click', e => {
-      if (e.target === modal || e.target.closest('[data-fechar]')) return fechar();
+    card.addEventListener('click', e => {
       const n = e.target.closest('[data-nav]');
       if (n) { const d = +n.dataset.nav, nc = c + d; if (nc >= 1 && nc <= inf.k) abrir(cod, nc); else { const o = LIVROS[inf.i + d]; if (o) abrir(o[0], d > 0 ? 1 : o[2]); } }
     });
-    const caixa = modal.querySelector('.leitor-texto');
+    const caixa = card.querySelector('.leitor-texto');
     try {
       const L = await livro(cod);
-      if (!modal || !modal.contains(caixa)) return;
+      if (minha !== vez) return;
       const vs = L.c[c - 1] || [];
       const tit = L.t && L.t[c] ? `<p class="mut"><i>${esc(L.t[c])}</i></p>` : '';
       caixa.innerHTML = tit + vs.map((t, i) => { const n = i + 1, on = v1 && n >= v1 && n <= (v2 || v1); return `<p class="vs${on ? ' on' : ''}" id="vs-${n}"><sup>${n}</sup> ${t ? verso(t) : `<span class="mut">Este versículo não está disponível nesta versão. <a target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}.${n}.ARC">Ler online</a></span>`}</p>`; }).join('') + `<div class="leitor-fim"><p class="mut">📖 Abra também a sua Bíblia e leia o capítulo completo.</p><p class="credito">${CREDITO}</p></div>`;
-      if (v1) { const el = caixa.querySelector('#vs-' + v1); if (el) el.scrollIntoView({ block: 'center' }); }
+      if (v1) { const el = caixa.querySelector('#vs-' + v1); if (el) el.scrollIntoView({ block: 'center' }); } else caixa.scrollTop = 0;
     } catch (e) {
-      caixa.innerHTML = '<p class="mut">Não foi possível abrir este texto agora. Verifique a internet e tente de novo (depois de aberto uma vez, ele fica disponível offline).</p>';
+      if (minha === vez) caixa.innerHTML = '<p class="mut">Não foi possível abrir este texto agora. Verifique a internet e tente de novo (depois de aberto uma vez, ele fica disponível offline).</p>';
     }
   }
 

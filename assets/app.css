@@ -283,3 +283,82 @@ button.passo2{border:1px solid var(--lin);background:#fff;color:var(--ink)}
 .passo2 .t .d{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13.5px;line-height:1.45;color:var(--mut);margin-top:3px;font-weight:400}
 .trilha .livros{display:block;font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--mut);margin-bottom:2px}
 p.livros{margin:0 0 -6px;font-size:13px;font-weight:600;color:var(--mut)}
+
+/* ================= LAYOUT 2026: computador + padrão único ================= */
+.livrostxt{display:block;font-size:12.5px;font-weight:600;letter-spacing:.02em;color:var(--mut)}
+p.livrostxt{margin:0 0 -6px;font-size:13px}
+.trilha .livrostxt{margin-bottom:2px}
+.tempo a.promessa{border-style:dashed;background:transparent}
+.tempo .prom{display:block;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#B7741A;margin-top:1px}
+.tempo a.atual .prom{color:var(--ouro2)}
+.marca-sub{font:600 13px Inter,system-ui,sans-serif;color:var(--az);background:var(--azc);border-radius:8px;padding:2px 8px;margin-left:4px}
+.menutopo{display:none}
+.pag-ind,.pag-lig{display:none}
+.ini{display:flex;flex-direction:column}
+.b-lado{display:contents}.b-sem{order:1}.b-plano{order:2}.b-tempo{order:3}.b-cam{order:4}.b-comp{order:5}.b-mais{order:6}
+.b-sem .semanal{margin-bottom:6px}
+.caps button.atual{background:var(--az);border-color:var(--az);color:#fff}
+@media(min-width:900px){
+  .topo{padding:12px 32px;gap:8px}
+  .topo .marca{flex:0 0 auto;margin-right:18px}
+  .menutopo{display:flex;gap:4px;flex:1}
+  .menutopo.oculto{display:none}
+  .menutopo a{padding:8px 14px;border-radius:10px;color:var(--mut);font-weight:600;font-size:15px;text-decoration:none}
+  .menutopo a:hover{background:#fff;color:var(--ink)}
+  .menutopo a.ativo{background:var(--azc);color:var(--az)}
+  main{max-width:1240px;padding:28px 32px 80px}
+  main[data-tela=conta],main[data-tela=plano]{max-width:900px}
+}
+@media(min-width:1100px){
+  /* início: duas colunas */
+  .ini{display:grid;grid-template-columns:minmax(0,1fr) 360px;column-gap:36px;align-items:start}
+  .ini > :not(.b-lado){grid-column:1}
+  .b-lado{display:flex;flex-direction:column;gap:18px;grid-column:2;grid-row:1 / span 6;position:sticky;top:84px}
+  .b-plano,.b-mais{background:#fff;border:1px solid var(--lin);border-radius:20px;padding:4px 18px 18px}
+  .b-plano .secao-t,.b-mais .secao-t{margin-top:16px}
+  .b-plano .atalho,.b-mais .atalho{border-color:var(--lin)}
+  .b-mais .atalhos{grid-template-columns:1fr}
+  .ola h1{font-size:38px}
+  #caminho{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  #caminho .testamento{grid-column:1/-1}
+  /* trilha e explorar: listas em colunas */
+  main[data-tela=trilha] .lista{grid-template-columns:1fr 1fr}
+  main[data-tela=explorar] .lista{grid-template-columns:repeat(3,1fr)}
+  main[data-tela=trilha] > h1,main[data-tela=explorar] > h1{font-size:38px}
+  /* página de estudo: índice | texto | ligações */
+  main[data-tela=pagina]{max-width:1440px}
+  .pag-g{display:grid;grid-template-columns:260px minmax(0,740px) 250px;gap:36px;justify-content:center;align-items:start}
+  .pag-ind,.pag-lig{display:block;position:sticky;top:84px}
+  .pag-ind .card{padding:14px 10px;max-height:calc(100vh - 110px);overflow:auto}
+  .pag-ind a.ind-tit{display:block;padding:0 8px;font:700 18px/1.25 Fraunces,Georgia,serif;color:var(--ink)!important;text-decoration:none}
+  .ind-tit small{display:block;font:500 12px Inter,system-ui,sans-serif;color:var(--mut);margin-bottom:2px}
+  .pag-ind .barra{height:6px;margin:10px 8px 6px;background:#EEF1F6}.pag-ind .barra i{background:var(--ouro)}
+  .ind-sec{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#8794A6;margin:12px 8px 4px}
+  .pag-ind a{display:flex;gap:8px;padding:6px 8px;border-radius:10px;font-size:14px;line-height:1.35;color:var(--mut);text-decoration:none}
+  .pag-ind a i{flex:none;width:14px;font-style:normal;color:var(--ok);font-weight:700}
+  .pag-ind a:hover{background:var(--bg);color:var(--ink)}
+  .pag-ind a.on{background:var(--azc);color:var(--az);font-weight:700}.pag-ind a.on i{color:var(--az)}
+  .pag-lig .card{padding:16px}
+  .rot-lig{margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#8794A6}
+  .pag-lig .ligacoes{margin:0;padding:0;list-style:none;font-size:14px}
+  .pag-lig .ligacoes li{margin:0 0 10px;line-height:1.55}
+  .lig-orig{display:none!important}
+  .pagina .pg-topo .voltar{display:none}
+  .pagina .pg-topo .onde{text-align:left}
+  /* Bíblia: lista | capítulo */
+  main[data-tela=biblia]{max-width:1440px}
+  .tit-tela{font-size:36px;margin:0 0 16px}
+  .bib-g{display:grid;grid-template-columns:400px minmax(0,1fr);gap:28px;align-items:start}
+  .bib-lista{height:calc(100vh - 190px);overflow:auto;background:#fff;border:1px solid var(--lin);border-radius:20px;padding:4px 14px 14px}
+  .bib-lista .livros{grid-template-columns:repeat(3,1fr)}
+  .bib-lista .secao-t{margin-top:16px}
+  .bib-leitor .leitor{display:flex;flex-direction:column;padding:0;overflow:hidden;border-radius:22px;height:calc(100vh - 190px);max-height:none}
+  .bib-leitor .leitor-texto{flex:1;max-height:none;overflow:auto;padding:20px 48px;font-size:calc(var(--fs) + 2px)}
+  .bib-leitor .leitor-texto > *{max-width:760px;margin-left:auto;margin-right:auto}
+  .bib-leitor .leitor-topo h3{font-size:26px}
+}
+main.largo{max-width:1240px}
+@media(min-width:900px){
+  .topo .marca + .ic,.topo #fMenos{margin-left:auto}
+  main > p:first-child > a[href="#inicio"]:only-child{display:none}
+}
