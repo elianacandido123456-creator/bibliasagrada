@@ -43,6 +43,38 @@
   // Não mexe dentro de [[links]]
   const linkar = h => h.split(/(\[\[[^\]]*\]\])/).map((p, i) => i % 2 ? p : linkarTexto(p)).join('');
 
+  // Voz gratuita do aparelho (speechSynthesis). Lê em partes para não cortar textos longos.
+  const VOZ = { ok: 'speechSynthesis' in window, ativo: false, aoParar: null };
+  VOZ.parar = () => { if (!VOZ.ok) return; VOZ.ativo = false; speechSynthesis.cancel(); const f = VOZ.aoParar; VOZ.aoParar = null; if (f) f(); };
+  VOZ.falar = (partes, aoParar) => {
+    if (!VOZ.ok) return; VOZ.parar(); VOZ.ativo = true; VOZ.aoParar = aoParar;
+    const vozes = speechSynthesis.getVoices(), v = vozes.find(x => /pt[-_]BR/i.test(x.lang)) || vozes.find(x => /^pt/i.test(x.lang));
+    const fila = partes.map(t => String(t).replace(/[{}]/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const prox = () => { if (!VOZ.ativo) return; const t = fila.shift(); if (!t) return VOZ.parar();
+      const u = new SpeechSynthesisUtterance(t); u.lang = 'pt-BR'; if (v) u.voice = v; u.rate = 0.95; u.onend = prox; u.onerror = () => VOZ.parar(); speechSynthesis.speak(u); };
+    prox();
+  };
+  if (VOZ.ok) { speechSynthesis.getVoices(); window.addEventListener('hashchange', () => VOZ.parar()); }
+  // Versículo como imagem (1080x1080) para compartilhar
+  async function imagemVerso(texto, ref) {
+    const W = 1080, cv = document.createElement('canvas'); cv.width = W; cv.height = W; const g = cv.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, W, W); gr.addColorStop(0, '#0F1B2D'); gr.addColorStop(1, '#1E3A66'); g.fillStyle = gr; g.fillRect(0, 0, W, W);
+    g.fillStyle = '#E8A33D'; g.fillRect(90, 120, 90, 8);
+    const t = '“' + String(texto).replace(/[{}]/g, '').trim() + '”';
+    let fs = 64, linhas = [];
+    const quebrar = () => { g.font = `600 ${fs}px Georgia, serif`; linhas = []; let l = '';
+      for (const w of t.split(' ')) { const x = l ? l + ' ' + w : w; if (g.measureText(x).width > W - 180 && l) { linhas.push(l); l = w; } else l = x; } if (l) linhas.push(l); };
+    do { quebrar(); fs -= 4; } while (linhas.length * fs * 1.4 > 640 && fs > 30);
+    g.fillStyle = '#FFFFFF'; g.textBaseline = 'top'; const lh = (fs + 4) * 1.4; let y = 180 + Math.max(0, (640 - linhas.length * lh) / 2);
+    linhas.forEach(l => { g.fillText(l, 90, y); y += lh; });
+    g.font = '700 44px Inter, Arial, sans-serif'; g.fillStyle = '#F2C46B'; g.fillText(ref, 90, Math.min(y + 30, 900));
+    g.font = '400 30px Inter, Arial, sans-serif'; g.fillStyle = 'rgba(255,255,255,.7)'; g.fillText('Bíblia Sagrada · texto da Bíblia Livre', 90, 980);
+    const blob = await new Promise(r => cv.toBlob(r, 'image/png')), nome = 'versiculo.png';
+    const arq = new File([blob], nome, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [arq] })) { try { await navigator.share({ files: [arq], text: ref }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
   const cache = {};
   function livro(cod) {
     if (!cache[cod]) cache[cod] = fetch(`assets/biblia/${cod}.json`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(e => { delete cache[cod]; throw e; });
@@ -52,7 +84,7 @@
   const verso = t => esc(t).replace(/\{([^}]*)\}/g, '<i class="add">$1</i>');
 
   let modal = null, vez = 0;
-  function fechar() { if (modal) { modal.remove(); modal = null; document.removeEventListener('keydown', tecla); } }
+  function fechar() { VOZ.parar(); if (modal) { modal.remove(); modal = null; document.removeEventListener('keydown', tecla); } }
   function tecla(e) { if (e.key === 'Escape') fechar(); }
   window.addEventListener('hashchange', () => fechar());
 
@@ -101,7 +133,8 @@
         <button type="button" class="btn peq" data-acao="fav">${todosFav ? '★ Favorito' : '☆ Favoritar'}</button>
         <button type="button" class="btn peq" data-acao="nota">✍️ Nota</button>
         <button type="button" class="btn peq" data-acao="copiar">📋 Copiar</button>
-        ${navigator.share ? '<button type="button" class="btn peq" data-acao="share">📤 Enviar</button>' : ''}</div>`;
+        ${navigator.share ? '<button type="button" class="btn peq" data-acao="share">📤 Enviar</button>' : ''}
+        <button type="button" class="btn peq" data-acao="img">🖼️ Imagem</button></div>`;
     };
     const texto = () => { const ns = [...sel].sort((x, y) => x - y); return `"${ns.map(n => limpo(vs[n - 1])).join(' ')}" — ${rotulo(cod, c, ns)} (Bíblia Livre)`; };
     const aviso = t => { const m = barra.querySelector('.vb-msg'); if (m) m.textContent = t; };
@@ -122,6 +155,7 @@
       else if (ac === 'salvarNota') { const n = Math.min(...ns); await M.salvarNota(chaveNota(n), barra.querySelector('textarea').value.trim()); sel.clear(); ns.forEach(pintar); desenhar(); }
       else if (ac === 'copiar') { const ok = await copiar(texto()); aviso(ok ? 'Copiado ✓' : 'Não foi possível copiar'); }
       else if (ac === 'share') { try { await navigator.share({ text: texto() }); } catch (err) {} }
+      else if (ac === 'img') { const ns2 = [...sel].sort((x, y) => x - y); aviso('Gerando imagem…'); await imagemVerso(ns2.map(n => limpo(vs[n - 1])).join(' '), rotulo(cod, c, ns2)); aviso(''); }
     });
   }
 
@@ -186,7 +220,7 @@
     const painel = window.BS_BIBLIA.painel, emPainel = painel && document.body.contains(painel) && matchMedia('(min-width:1100px)').matches;
     const card = document.createElement('div');
     card.className = 'card leitor' + (emPainel ? ' no-painel' : '');
-    card.innerHTML = `<div class="leitor-topo"><button class="btn peq" data-nav="-1" aria-label="Capítulo anterior">◀</button><h3>${esc(inf.n)} ${c}</h3><button class="btn peq" data-nav="1" aria-label="Próximo capítulo">▶</button>${emPainel ? '' : '<button class="btn peq" data-fechar aria-label="Fechar">✕</button>'}</div><div class="leitor-texto"><p class="mut">Carregando…</p></div><div class="vs-barra" hidden></div><div class="leitor-rodape"><button type="button" class="btn" id="capLido"></button><a class="btn" target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}${v1 ? '.' + v1 + (v2 && v2 !== v1 ? '-' + v2 : '') : ''}.ARC">Outra versão</a></div>`;
+    card.innerHTML = `<div class="leitor-topo"><button class="btn peq" data-nav="-1" aria-label="Capítulo anterior">◀</button><h3>${esc(inf.n)} ${c}</h3><button class="btn peq" data-nav="1" aria-label="Próximo capítulo">▶</button>${VOZ.ok ? '<button type="button" class="btn peq" data-ouvir aria-label="Ouvir o capítulo">🔊</button>' : ''}${emPainel ? '' : '<button class="btn peq" data-fechar aria-label="Fechar">✕</button>'}</div><div class="leitor-texto"><p class="mut">Carregando…</p></div><div class="vs-barra" hidden></div><div class="leitor-rodape"><button type="button" class="btn" id="capLido"></button><a class="btn" target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}${v1 ? '.' + v1 + (v2 && v2 !== v1 ? '-' + v2 : '') : ''}.ARC">Outra versão</a></div>`;
     if (emPainel) { painel.innerHTML = ''; painel.appendChild(card); document.dispatchEvent(new CustomEvent('bs-abriu', { detail: { cod, c } })); }
     else {
       modal = document.createElement('div'); modal.className = 'modal biblia-modal'; modal.appendChild(card);
@@ -196,6 +230,13 @@
     const bLido = card.querySelector('#capLido'), chave = cod + '.' + c;
     const pintar = () => { const l = estaLido(chave); bLido.className = 'btn ' + (l ? 'ok' : 'pri'); bLido.textContent = l ? '✓ Capítulo lido' : 'Marcar capítulo como lido'; };
     if (!window.BS_BIBLIA.estaLido) bLido.remove(); else { pintar(); bLido.onclick = () => { document.dispatchEvent(new CustomEvent('bs-cap', { detail: { chave, lido: !estaLido(chave), depois: pintar } })); }; }
+    VOZ.parar();
+    const bOuvir = card.querySelector('[data-ouvir]');
+    if (bOuvir) bOuvir.onclick = async () => {
+      if (VOZ.ativo) return VOZ.parar();
+      const L = await livro(cod), vs = (L.c[c - 1] || []).slice(v1 && v2 && v2 > v1 ? v1 - 1 : 0, v1 && v2 && v2 > v1 ? v2 : undefined);
+      bOuvir.textContent = '⏹'; bOuvir.setAttribute('aria-label', 'Parar'); VOZ.falar([`${inf.n}, capítulo ${c}.`, ...vs], () => { bOuvir.textContent = '🔊'; bOuvir.setAttribute('aria-label', 'Ouvir o capítulo'); });
+    };
     card.addEventListener('click', e => {
       const n = e.target.closest('[data-nav]');
       if (n) { const d = +n.dataset.nav, nc = c + d; if (nc >= 1 && nc <= inf.k) abrir(cod, nc); else { const o = LIVROS[inf.i + d]; if (o) abrir(o[0], d > 0 ? 1 : o[2]); } }
@@ -250,5 +291,6 @@
     return { caps: out, erros };
   }
   const nomeCap = k => { const [c, n] = k.split('.'); return (INFO[c] ? INFO[c].n : c) + ' ' + n; };
+  window.BS_VOZ = VOZ; window.BS_IMAGEM = imagemVerso;
   window.BS_BIBLIA = { ETIQ, linkar, abrir, LIVROS, INFO, capitulos, nomeCap, versos: (cod, c) => livro(cod).then(L => L.c[c - 1] || []), carregar: cod => livro(cod), inicio: () => { secao = null; }, cabecalho };
 })();

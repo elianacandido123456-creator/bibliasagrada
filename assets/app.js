@@ -278,6 +278,18 @@
     if (nada && !vazio) { vazio = document.createElement('p'); vazio.className = 'mut busca-vazia'; vazio.textContent = 'Nada encontrado.'; raiz.appendChild(vazio); } else if (!nada && vazio) vazio.remove();
   }
   // Pergunta do dia: uma das perguntas publicadas, a mesma o dia inteiro, mudando a cada dia
+  const VERSOS_DIA = ['JHN.3.16', 'PSA.23.1', 'GEN.1.1', 'ISA.41.10', 'PRO.3.5-6', 'MAT.11.28', 'PSA.46.1', 'JOS.1.9', 'ROM.5.8', '2CO.5.17', 'GAL.2.20', 'EPH.2.8', 'HEB.11.1', '1JN.4.8',
+    'PSA.119.105', 'ISA.40.31', 'MAT.6.33', 'JHN.14.6', 'LAM.3.22-23', 'PSA.37.5', 'ROM.12.2', '1CO.13.4', 'PHP.4.6-7', 'PSA.121.1-2', 'MAT.5.14', 'JHN.8.32', 'ROM.15.13', '2TI.1.7',
+    'PSA.27.1', 'ISA.26.3', 'MIC.6.8', 'JHN.15.5', 'COL.3.23', 'HEB.13.8', 'PSA.139.14', '1PE.5.7', 'NUM.6.24-26', 'DEU.31.8', 'ZEP.3.17', 'JHN.11.25', 'MAT.28.20', 'ROM.8.28', 'JER.29.11', 'PHP.4.13', 'REV.21.4'];
+  function versoDoDia() {
+    const d = new Date(), dia = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
+    const r = VERSOS_DIA[(dia * 11) % VERSOS_DIA.length], [cod, c, vs] = r.split('.'), [v1, v2 = v1] = vs.split('-').map(Number);
+    const ref = BS_BIBLIA.nomeCap(cod + '.' + c) + ':' + v1 + (v2 > v1 ? '-' + v2 : '');
+    setTimeout(() => BS_BIBLIA.versos(cod, +c).then(cap => { const el = $('vdTxt'); if (!el) return; const t = cap.slice(v1 - 1, v2).join(' ').replace(/[{}]/g, '');
+      el.textContent = '“' + t + '”'; $('vdImg').onclick = () => BS_IMAGEM(t, ref); $('vdImg').disabled = false; }).catch(() => { const el = $('vdTxt'); if (el) el.textContent = 'Abra o versículo para ler.'; }), 0);
+    return `<div class="b-vd"><div class="secao-t"><h2>📖 Versículo do dia</h2></div><div class="vd-card"><p id="vdTxt" class="vd-t">…</p><b class="vd-r">${esc(ref)}</b>
+      <div class="linha-acoes"><button class="btn peq" data-cap-v="${cod}.${c}.${v1}.${v2}">Ler no capítulo</button><button class="btn peq" id="vdImg" disabled>🖼️ Compartilhar imagem</button></div></div></div>`;
+  }
   function perguntaDoDia() {
     const ps = Object.keys(C.paginas).filter(sl => C.paginas[sl].tipo === 'pergunta').sort(); if (!ps.length) return '';
     const d = new Date(), dia = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
@@ -312,6 +324,9 @@
     else if (h === 'biblia') bibliaTela();
     else if (h === 'livros') { location.replace('#biblia'); return; }
     else if (h === 'favoritos') favoritosTela();
+    else if (h === 'revisar') revisarTela();
+    else if (h === 'arvore') arvoreTela();
+    else if (h === 'diario') diarioTela();
     else if (h === 'explorar') explorar();
     else if (h === 'conta') conta();
     else inicio();
@@ -408,12 +423,16 @@
       <div class="b-lado"><div class="b-plano"><div class="secao-t"><h2>${st ? 'Hoje no seu plano' : 'Plano de leitura'}</h2><a href="#plano">${st ? 'Ver plano' : 'Escolher'}</a></div>
       ${st ? `<div class="caminho" id="hojePlano">${st.pend.length ? st.hoje.slice(0, 3).map(linhaItem).join('') : '<p class="mut">Plano concluído! 🎉 Escolha o próximo.</p>'}</div><p class="mut" style="margin:8px 0 0">${esc(st.pl.titulo)} · dia ${st.dia} de ${st.D}${st.atrasados > st.porDia ? ` · ${st.atrasados} atrasadas` : ''}</p>`
         : `<a class="atalho" href="#plano"><span class="ico">${IC.cal}</span><span><b>Escolha um plano de leitura</b><small>A Bíblia em ordem, a Bíblia inteira, o Novo Testamento e mais</small></span></a>`}</div>
+      ${versoDoDia()}
       ${perguntaDoDia()}
       ${comoEstou()}
       <div class="b-mais"><div class="secao-t"><h2>Mais</h2></div>
       <div class="atalhos">
         <a class="atalho" href="#biblia"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg></span><span><b>Bíblia</b><small>Os 66 livros: leia e conheça cada um</small></span></a>
         <a class="atalho" href="#favoritos"><span class="ico">⭐</span><span><b>Meus favoritos</b><small>${[...marcas.values()].filter(m => m.favorito).length} favoritos · ${notasV.size} notas</small></span></a>
+        <a class="atalho" href="#diario"><span class="ico">📓</span><span><b>Meu diário</b><small>Anotações do culto e pedidos de oração</small></span></a>
+        <a class="atalho" href="#arvore"><span class="ico">🌳</span><span><b>Árvore de personagens</b><small>De Adão a Jesus: quem é filho de quem</small></span></a>
+        <a class="atalho" href="#revisar"><span class="ico">🧠</span><span><b>Revisar</b><small>Quiz e cartões: onde a Bíblia diz isto?</small></span></a>
         <a class="atalho" href="#explorar"><span class="ico">${IC.lupa}</span><span><b>Explorar</b><small>Pessoas, temas e lugares ligados entre si</small></span></a>
       </div></div></div>
       <div class="b-tempo"><div class="secao-t"><h2>Linha do tempo da Bíblia</h2></div>
@@ -433,6 +452,7 @@
           return `<a class="card trilha" style="text-decoration:none;color:inherit" href="#t-${t.id}">${t.livros ? `<small class="livrostxt">${esc(t.livros)}</small>` : ''}<h3>${esc(t.titulo)}</h3><p>${esc(t.descricao)}</p>${barra(n, t.paginas.length)}<p class="mut" style="margin:6px 0 0">${n} de ${t.paginas.length} lidas</p></a>`; }).join('')}</div></div>` : ''}
 </div>`;
     ligarCaps(app); ligarSentir(app);
+    app.querySelectorAll('[data-cap-v]').forEach(b => b.onclick = () => { const [cd, c, a, z] = b.dataset.capV.split('.'); BS_BIBLIA.abrir(cd, +c, +a, +z); });
   }
 
 
@@ -473,6 +493,194 @@
     embrulhar(t => t.includes('oracao'), 'oracao');
   }
 
+  // ---------------- quiz: "Onde a Bíblia diz isto?" (gerado das citações de cada estudo) ----------------
+  const citCache = {};
+  function citacoesDe(sl) {
+    if (citCache[sl]) return citCache[sl];
+    const B = BS_BIBLIA, out = [], vistos = new Set(); let cab = '';
+    for (const ln of C.paginas[sl].md.split('\n')) {
+      if (/^#{1,3}\s/.test(ln)) { cab = ln; continue; }
+      B.cabecalho(cab);
+      for (const m of ln.matchAll(/"([^"\n]{25,170})"([^"\n]{0,30}?)\(([^()]{3,60})\)/g)) {
+        const r = /data-r="([^."]+)\.(\d+)\.(\d+)\.(\d*)"/.exec(B.linkar('(' + m[3] + ')'));
+        if (!r) continue;
+        const o = { q: m[1].replace(/[{}*_]/g, '').replace(/^\.\.\.\s*|\s*\.\.\.$/g, '').trim(), cod: r[1], c: +r[2], v1: +r[3], v2: +r[4] || +r[3] };
+        const k = o.cod + '.' + o.c + '.' + o.v1; if (vistos.has(k)) continue; vistos.add(k); out.push(o);
+      }
+    }
+    B.inicio();
+    return (citCache[sl] = out);
+  }
+  const refTxt = o => BS_BIBLIA.nomeCap(o.cod + '.' + o.c) + ':' + o.v1 + (o.v2 > o.v1 ? '-' + o.v2 : '');
+  let poolQuiz = null;
+  const rnd = seed => () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const embaralhar = (arr, r) => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  function montarPergunta(o, r) {
+    poolQuiz ||= Object.keys(C.paginas).flatMap(citacoesDe);
+    const capOk = x => x.cod + '.' + x.c, usados = new Set([capOk(o)]), dist = [];
+    const mesmo = embaralhar(poolQuiz.filter(x => x.cod === o.cod && !usados.has(capOk(x))), r).slice(0, 1);
+    for (const x of [...mesmo, ...embaralhar(poolQuiz.filter(x => x.cod !== o.cod), r)]) { if (dist.length >= 3) break; if (!usados.has(capOk(x))) { usados.add(capOk(x)); dist.push(x); } }
+    const ops = embaralhar([o, ...dist], r);
+    return { o, ops, certo: ops.indexOf(o) };
+  }
+  function perguntasDaPagina(sl, n = 3) {
+    let h = 0; for (const ch of sl) h = (h * 31 + ch.charCodeAt(0)) % 2147483647;
+    const r = rnd(h || 1), cits = citacoesDe(sl).filter(o => o.q.length <= 160);
+    return embaralhar(cits, r).slice(0, n).map(o => montarPergunta(o, r));
+  }
+  const htmlPergunta = (q, i) => `<div class="qz" data-certo="${q.certo}"><p class="qz-p"><small>Pergunta ${i + 1}</small>Onde a Bíblia diz: <q>${esc(q.o.q)}</q>?</p>
+    <div class="qz-op">${q.ops.map((x, k) => `<button type="button" data-k="${k}">${esc(refTxt(x))}</button>`).join('')}</div><p class="qz-fb" aria-live="polite"></p></div>`;
+  function ligarQuiz(raiz, aoResponder) {
+    raiz.querySelectorAll('.qz').forEach(qz => qz.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+      if (qz.dataset.feito) return; qz.dataset.feito = 1;
+      const certo = +qz.dataset.certo, k = +b.dataset.k, ok = k === certo, bc = qz.querySelector(`[data-k="${certo}"]`);
+      b.classList.add(ok ? 'certo' : 'errado'); bc.classList.add('certo');
+      const fb = qz.querySelector('.qz-fb');
+      fb.innerHTML = (ok ? '✓ Isso mesmo! ' : `A resposta é <b>${esc(bc.textContent)}</b>. `) + `<button type="button" class="qz-abrir">Ler o versículo</button>`;
+      const [cod, c, v1, v2] = (() => { const t = bc.textContent; const x = poolQuiz.find(y => refTxt(y) === t); return [x.cod, x.c, x.v1, x.v2]; })();
+      fb.querySelector('.qz-abrir').onclick = () => BS_BIBLIA.abrir(cod, c, v1, v2);
+      if (aoResponder) aoResponder(ok);
+    }));
+  }
+  function quizDaPagina(sl) {
+    if (C.paginas[sl].tipo === 'pergunta') return '';
+    const qs = perguntasDaPagina(sl); if (qs.length < 2) return '';
+    return `<section class="quiz" id="quizPag"><h3>🧠 Teste o que aprendeu</h3><p class="mut" style="margin:-4px 0 10px">Encontre na Bíblia as frases deste estudo.</p>${qs.map(htmlPergunta).join('')}</section>`;
+  }
+  function revisarTela() {
+    const base = Object.keys(C.paginas).filter(sl => lidos.has(sl) && C.paginas[sl].tipo !== 'pergunta');
+    const fonte = base.length >= 3 ? base : Object.keys(C.paginas).filter(sl => C.paginas[sl].tipo !== 'pergunta');
+    const r = rnd(Date.now() % 2147483647 || 1);
+    const cits = embaralhar(fonte.flatMap(sl => citacoesDe(sl).filter(o => o.q.length <= 160)), r).slice(0, 10);
+    const qs = cits.map(o => montarPergunta(o, r));
+    let modo = 'quiz', pos = 0, acertos = 0;
+    const topo = `<div class="pg-topo"><a class="voltar" href="#inicio" aria-label="Voltar">${IC.volta}</a><span class="onde">Revisar</span><span style="width:44px"></span></div>
+      <section class="semanal"><p class="rot">REVISAR</p><p class="num">Onde a Bíblia diz isto?</p><p class="dica">${base.length >= 3 ? 'Frases dos estudos que você já leu.' : 'Leia alguns estudos e a revisão passa a usar o que você leu. Por enquanto, frases de todos os estudos.'}</p></section>
+      <div class="abas" role="tablist"><button type="button" class="aba" data-modo="quiz">🧠 Quiz</button><button type="button" class="aba" data-modo="cartoes">🃏 Cartões</button></div><div id="rvCorpo"></div>`;
+    app.innerHTML = topo;
+    const corpo = $('rvCorpo');
+    const desenhar = () => {
+      app.querySelectorAll('[data-modo]').forEach(b => b.classList.toggle('on', b.dataset.modo === modo));
+      if (!qs.length) { corpo.innerHTML = '<p class="mut">Ainda não há frases para revisar.</p>'; return; }
+      if (pos >= qs.length) { corpo.innerHTML = `<div class="card" style="text-align:center"><p class="num" style="font-size:22px;margin:0">${modo === 'quiz' ? `${acertos} de ${qs.length} 🎉` : 'Fim dos cartões 🎉'}</p><p class="mut">Cada vez que você revisa, as frases mudam.</p><button class="btn pri" id="rvDe">Revisar de novo</button></div>`; $('rvDe').onclick = revisarTela; return; }
+      const q = qs[pos];
+      if (modo === 'quiz') {
+        corpo.innerHTML = `<p class="mut">${pos + 1} de ${qs.length}</p>${htmlPergunta(q, pos)}<button class="btn pri oculto" id="rvProx" style="margin-top:10px">Próxima</button>`;
+        ligarQuiz(corpo, ok => { if (ok) acertos++; $('rvProx').classList.remove('oculto'); });
+      } else {
+        corpo.innerHTML = `<p class="mut">${pos + 1} de ${qs.length}</p><div class="cartao" id="rvCart"><q>${esc(q.o.q)}</q><p class="cartao-r oculto"><b>${esc(refTxt(q.o))}</b> <button type="button" class="qz-abrir">Ler</button></p><small class="mut">Toque para ver onde está</small></div><button class="btn pri" id="rvProx" style="margin-top:10px">Próximo</button>`;
+        $('rvCart').onclick = e => { if (e.target.closest('.qz-abrir')) return BS_BIBLIA.abrir(q.o.cod, q.o.c, q.o.v1, q.o.v2); $('rvCart').querySelector('.cartao-r').classList.remove('oculto'); $('rvCart').querySelector('small').classList.add('oculto'); };
+      }
+      $('rvProx').onclick = () => { pos++; desenhar(); window.scrollTo(0, 0); };
+    };
+    app.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { modo = b.dataset.modo; pos = 0; acertos = 0; desenhar(); });
+    desenhar();
+  }
+
+  // ---------------- árvore de personagens (genealogias da própria Bíblia) ----------------
+  // [nome, referência, página a ligar (título/apelido) ou null, observação]
+  const ARVORE = [
+    ['De Adão a Noé', 'Gênesis 4–5', [
+      ['Adão', 'Gênesis 5:3', 'Adão e Eva', 'com Eva'], ['Sete', 'Gênesis 4:25', null, 'irmãos: Caim e Abel'], ['Enos', 'Gênesis 5:6'], ['Cainã', 'Gênesis 5:9'], ['Maalalel', 'Gênesis 5:12'],
+      ['Jarede', 'Gênesis 5:15'], ['Enoque', 'Gênesis 5:18', null, '"Caminhou, pois, Enoque com Deus" (Gênesis 5:24)'], ['Matusalém', 'Gênesis 5:21'], ['Lameque', 'Gênesis 5:25'],
+      ['Noé', 'Gênesis 5:28-29', 'Noé', 'filhos: Sem, Cam e Jafé (Gênesis 6:10)']]],
+    ['De Noé a Abraão', 'Gênesis 11:10-27', [
+      ['Sem', 'Gênesis 11:10'], ['Arfaxade', 'Gênesis 11:10'], ['Salá', 'Gênesis 11:12'], ['Héber', 'Gênesis 11:14'], ['Pelegue', 'Gênesis 11:16'], ['Reú', 'Gênesis 11:18'],
+      ['Serugue', 'Gênesis 11:20'], ['Naor', 'Gênesis 11:22'], ['Terá', 'Gênesis 11:24'], ['Abrão (Abraão)', 'Gênesis 11:26', 'Abraão', 'irmãos: Naor e Harã; Ló era filho de Harã (Gênesis 11:27)']]],
+    ['Os patriarcas', 'Gênesis 16–41', [
+      ['Abraão', 'Gênesis 21:3', 'Abraão', 'com Sara; com Agar teve Ismael (Gênesis 16:15)'], ['Isaque', 'Gênesis 21:3', 'Isaque e Rebeca', 'com Rebeca'],
+      ['Jacó (Israel)', 'Gênesis 25:26', 'Jacó', 'irmão gêmeo: Esaú'], ['TRIBOS']]],
+    ['De Levi a Moisés', 'Êxodo 6:16-20', [
+      ['Levi', 'Êxodo 6:16'], ['Coate', 'Êxodo 6:16'], ['Anrão', 'Êxodo 6:18', null, 'com Joquebede (Números 26:59)'], ['Moisés e Arão', 'Êxodo 6:20', 'Moisés', 'irmã: Miriã (Números 26:59)']]],
+    ['De Judá a Davi', 'Gênesis 38; Rute 4:18-22', [
+      ['Judá', 'Gênesis 38:29', null, 'com Tamar'], ['Perez', 'Rute 4:18'], ['Hezrom', 'Rute 4:19'], ['Rão', 'Rute 4:19'], ['Aminadabe', 'Rute 4:20'], ['Naassom', 'Rute 4:20'],
+      ['Salmom', 'Rute 4:21', null, 'com Raabe (Mateus 1:5)'], ['Boaz', 'Rute 4:21', 'Rute', 'com Rute (Rute 4:13)'], ['Obede', 'Rute 4:22'], ['Jessé', 'Rute 4:22'], ['Davi', 'Rute 4:22', 'Davi']]],
+    ['De Davi a Jesus', 'Mateus 1; Lucas 3', [
+      ['Davi', 'Mateus 1:6', 'Davi', 'com Bate-Seba (2 Samuel 12:24)'], ['Salomão', 'Mateus 1:6', 'Salomão'], ['Os reis de Judá', 'Mateus 1:7-11', 'O reino dividido', 'de Roboão até Jeconias; depois veio o exílio'],
+      ['Salatiel e Zorobabel', 'Mateus 1:12', 'A volta do exílio', 'depois do exílio'], ['José, o marido de Maria', 'Mateus 1:16'], ['Jesus, chamado o Cristo', 'Mateus 1:16', 'Jesus']]]
+  ];
+  const TRIBOS = [['Lia', 'Gênesis 35:23', ['Rúben', 'Simeão', 'Levi', 'Judá', 'Issacar', 'Zebulom'], 'e a filha Diná (Gênesis 30:21)'], ['Raquel', 'Gênesis 35:24', ['José', 'Benjamim'], 'filhos de José: Manassés e Efraim (Gênesis 41:51-52)'],
+    ['Bila, serva de Raquel', 'Gênesis 35:25', ['Dã', 'Naftali']], ['Zilpa, serva de Lia', 'Gênesis 35:26', ['Gade', 'Aser']]];
+  function arvoreTela() {
+    const lk = (nome, alvo) => { const it = alvo && itemJornada(alvo); return it && it.t === 'p' ? `<a href="#p-${it.v}">${esc(nome)}</a>` : `<span>${esc(nome)}</span>`; };
+    const L = t => BS_BIBLIA.linkar(esc(t));
+    app.innerHTML = `<div class="pg-topo"><a class="voltar" href="#inicio" aria-label="Voltar">${IC.volta}</a><span class="onde">Árvore de personagens</span><span style="width:44px"></span></div>
+      <h1>Árvore de personagens</h1><p class="mut">As famílias da Bíblia, de Adão até Jesus, como a própria Bíblia registra. Toque num nome para abrir o estudo e numa referência para ler o texto.</p>
+      ${ARVORE.map(([tit, ref, its]) => `<section class="arv"><h2>${esc(tit)}</h2><p class="mut arv-ref">${L(ref)}</p><ol class="arv-l">${its.map(([n, r, alvo, obs]) => n === 'TRIBOS'
+        ? `<li class="arv-trib"><b class="arv-n">Os 12 filhos de Jacó: as tribos de Israel</b><div class="arv-g">${TRIBOS.map(([m, rr, fs, ob]) => `<div><small>${esc(m)} · ${L(rr)}</small><p>${fs.map(f => f === 'José' ? lk(f, 'José') : f === 'Judá' || f === 'Levi' ? `<b>${esc(f)}</b>` : esc(f)).join(', ')}</p>${ob ? `<small>${L(ob)}</small>` : ''}</div>`).join('')}</div>
+          <small class="arv-obs">Judá e Levi continuam nas famílias abaixo. 🔗 ${lk('As doze tribos de Israel', 'As Doze Tribos de Israel')}</small></li>`
+        : `<li><span class="arv-n">${lk(n, alvo)}</span><small>${L(r)}</small>${obs ? `<small class="arv-obs">${L(obs)}</small>` : ''}</li>`).join('')}</ol></section>`).join('')}
+      <div class="card arv-nota">⚖️ <b>Ponto em que as interpretações divergem:</b> Mateus 1 traça a família de Jesus por Salomão, e ${L('Lucas 3:23-38')} por Natã, outro filho de Davi (${L('Lucas 3:31')}). Muitos entendem que Lucas mostra a família de Maria; outros, que os dois mostram a família de José (uma pela lei, outra natural). Os dois Evangelhos concordam que Jesus é descendente de Davi e de Abraão (${L('Mateus 1:1')}).</div>`;
+  }
+
+  // ---------------- meu diário: anotações do culto e diário de oração (privado, tabela anotacoes) ----------------
+  let diario = null, abaDiario = 'culto';
+  async function carregarDiario() {
+    const [a, b] = await Promise.all(['culto:%', 'oracao:%'].map(k => sb.from('anotacoes').select('chave,texto,atualizado_em').like('chave', k)));
+    if (a.error || b.error) return LS.get('bs-diario', {});
+    const m = {}; [...a.data, ...b.data].forEach(r => { if (r.texto) try { m[r.chave] = JSON.parse(r.texto); } catch (e) {} });
+    LS.get('bs-fila', []).forEach(o => { if (o.k === 'nota' && /^(culto|oracao):/.test(o.chave)) { if (o.texto) try { m[o.chave] = JSON.parse(o.texto); } catch (e) {} else delete m[o.chave]; } });
+    LS.set('bs-diario', m); return m;
+  }
+  async function salvarDiario(chave, obj) {
+    const texto = obj ? JSON.stringify(obj) : '', em = new Date().toISOString();
+    if (obj) diario[chave] = obj; else delete diario[chave];
+    LS.set('bs-diario', diario);
+    let r; try { r = await sb.from('anotacoes').upsert({ user_id: uid, chave, texto, atualizado_em: em }); } catch (e) { r = { error: e }; }
+    if (r.error) enfileirar({ k: 'nota', chave, texto, em });
+  }
+  const novoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const dataCurta = iso => iso ? new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  async function diarioTela(editar) {
+    if (!diario) { app.innerHTML = '<p class="mut">Carregando…</p>'; diario = await carregarDiario(); if (location.hash !== '#diario') return; }
+    const itens = pre => Object.entries(diario).filter(([k]) => k.startsWith(pre)).sort((x, y) => (y[1].data || '').localeCompare(x[1].data || '') || y[0].localeCompare(x[0]));
+    const cultos = itens('culto:'), oracoes = itens('oracao:'), resp = oracoes.filter(([, o]) => o.respondida);
+    const L = t => BS_BIBLIA.linkar(esc(t || ''));
+    let corpo = '';
+    if (abaDiario === 'culto') {
+      const e = editar && editar.startsWith('culto:') ? (diario[editar] || {}) : null;
+      corpo = e ? `<form class="card dia-form" id="fCulto">
+          <label>Data</label><input type="date" id="cData" value="${esc(e.data || hojeISO())}" required>
+          <label>Tema ou título da mensagem</label><input id="cTema" maxlength="150" value="${esc(e.tema || '')}" placeholder="Ex.: O bom pastor">
+          <label>Quem pregou</label><input id="cPreg" maxlength="100" value="${esc(e.preg || '')}">
+          <label>Passagens lidas</label><input id="cRefs" maxlength="300" value="${esc(e.refs || '')}" placeholder="Ex.: João 10:11-18; Salmos 23">
+          <label>Anotações</label><textarea id="cTxt" rows="7" maxlength="12000">${esc(e.txt || '')}</textarea>
+          <label>O que vou praticar</label><textarea id="cPrat" rows="3" maxlength="2000">${esc(e.prat || '')}</textarea>
+          <div class="linha-acoes"><button class="btn pri">Salvar</button><button type="button" class="btn" id="cCanc">Cancelar</button>${diario[editar] ? '<button type="button" class="btn" id="cDel">Excluir</button>' : ''}</div></form>`
+        : `<button class="btn pri" id="cNovo">+ Anotar um culto</button>
+          ${cultos.length ? `<div class="dia-lista">${cultos.map(([k, o]) => `<div class="card dia-item"><small>${esc(dataCurta(o.data))}${o.preg ? ' · ' + esc(o.preg) : ''}</small><b>${esc(o.tema || 'Culto')}</b>${o.refs ? `<p class="dia-refs">${L(o.refs)}</p>` : ''}${o.txt ? `<p class="dia-txt">${esc(o.txt.length > 220 ? o.txt.slice(0, 220) + '…' : o.txt)}</p>` : ''}${o.prat ? `<p class="dia-prat">✅ ${esc(o.prat)}</p>` : ''}<button class="btn peq" data-ed="${esc(k)}">Abrir</button></div>`).join('')}</div>`
+            : '<p class="mut">Leve o celular para o culto e anote a mensagem, as passagens e o que você vai praticar. Só você vê.</p>'}`;
+    } else {
+      const e = editar && editar.startsWith('oracao:') ? (diario[editar] || {}) : null;
+      corpo = e ? `<form class="card dia-form" id="fOra">
+          <label>Pedido</label><textarea id="oTxt" rows="4" maxlength="3000" required>${esc(e.txt || '')}</textarea>
+          <label>Por quem (opcional)</label><input id="oPor" maxlength="100" value="${esc(e.por || '')}">
+          ${e.respondida ? `<label>Como Deus respondeu</label><textarea id="oResp" rows="3" maxlength="3000">${esc(e.resp || '')}</textarea>` : ''}
+          <div class="linha-acoes"><button class="btn pri">Salvar</button><button type="button" class="btn" id="oCanc">Cancelar</button>${diario[editar] ? '<button type="button" class="btn" id="oDel">Excluir</button>' : ''}</div></form>`
+        : `<p class="dia-vers">"Não estejais ansiosos por coisa alguma; mas em tudo, por meio de orações e súplicas com ações de gratidão, sejam os vossos pedidos conhecidos por Deus" (${L('Filipenses 4:6')}).</p>
+          <button class="btn pri" id="oNovo">+ Novo pedido de oração</button>
+          ${resp.length ? `<p class="dia-cont">🙌 ${resp.length} ${resp.length === 1 ? 'oração respondida' : 'orações respondidas'}</p>` : ''}
+          ${oracoes.length ? `<div class="dia-lista">${oracoes.map(([k, o]) => `<div class="card dia-item${o.respondida ? ' resp' : ''}"><small>${esc(dataCurta(o.data))}${o.por ? ' · por ' + esc(o.por) : ''}${o.respondida ? ' · ✓ respondida em ' + esc(dataCurta(o.respEm)) : ''}</small><p class="dia-txt">${esc(o.txt)}</p>${o.resp ? `<p class="dia-prat">🙌 ${esc(o.resp)}</p>` : ''}
+              <div class="linha-acoes">${o.respondida ? '' : `<button class="btn peq ok" data-resp="${esc(k)}">✓ Deus respondeu</button>`}<button class="btn peq" data-ed="${esc(k)}">Editar</button></div></div>`).join('')}</div>`
+            : '<p class="mut">Anote os seus pedidos e volte aqui para marcar quando Deus responder. Só você vê.</p>'}`;
+    }
+    app.innerHTML = `<div class="pg-topo"><a class="voltar" href="#inicio" aria-label="Voltar">${IC.volta}</a><span class="onde">Meu diário</span><span style="width:44px"></span></div>
+      <h1>Meu diário</h1><p class="mut">Privado: nem os líderes veem.</p>
+      <div class="abas" role="tablist"><button type="button" class="aba${abaDiario === 'culto' ? ' on' : ''}" data-aba="culto">⛪ Cultos (${cultos.length})</button><button type="button" class="aba${abaDiario === 'oracao' ? ' on' : ''}" data-aba="oracao">🙏 Oração (${oracoes.length})</button></div>${corpo}`;
+    app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { abaDiario = b.dataset.aba; diarioTela(); });
+    app.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { diarioTela(b.dataset.ed); window.scrollTo(0, 0); });
+    app.querySelectorAll('[data-resp]').forEach(b => b.onclick = async () => { const k = b.dataset.resp; await salvarDiario(k, { ...diario[k], respondida: true, respEm: hojeISO() }); diarioTela(k); window.scrollTo(0, 0); });
+    const ir = id => () => { diarioTela(id); window.scrollTo(0, 0); };
+    if ($('cNovo')) $('cNovo').onclick = ir('culto:' + novoId());
+    if ($('oNovo')) $('oNovo').onclick = ir('oracao:' + novoId());
+    ['cCanc', 'oCanc'].forEach(id => { if ($(id)) $(id).onclick = () => diarioTela(); });
+    ['cDel', 'oDel'].forEach(id => { if ($(id)) $(id).onclick = async () => { if (confirm('Excluir esta anotação?')) { await salvarDiario(editar, null); diarioTela(); } }; });
+    if ($('fCulto')) $('fCulto').onsubmit = async ev => { ev.preventDefault();
+      await salvarDiario(editar, { data: $('cData').value, tema: $('cTema').value.trim(), preg: $('cPreg').value.trim(), refs: $('cRefs').value.trim(), txt: $('cTxt').value, prat: $('cPrat').value.trim() }); diarioTela(); };
+    if ($('fOra')) $('fOra').onsubmit = async ev => { ev.preventDefault(); const o = diario[editar] || { data: hojeISO() };
+      await salvarDiario(editar, { ...o, txt: $('oTxt').value.trim(), por: $('oPor').value.trim(), ...($('oResp') ? { resp: $('oResp').value.trim() } : {}) }); diarioTela(); };
+  }
+
   async function pagina(sl) {
     const p = C.paginas[sl];
     if (!p) { app.innerHTML = '<p>Página não encontrada.</p><p><a href="#inicio">Voltar ao início</a></p>'; return; }
@@ -490,9 +698,10 @@
     app.innerHTML = `<div class="pag-g"><nav class="pag-ind" aria-label="Páginas da trilha"><div class="card"><a class="ind-tit" href="#t-${t.id}"><small>${t.livros ? esc(t.livros) : 'Trilha'}</small>${esc(t.titulo)}</a>${barra(nT, t.paginas.length)}${indice}</div></nav><div class="pagina">
       <div class="pg-topo"><a class="voltar" href="#t-${t.id}" aria-label="Voltar para ${esc(t.titulo)}">${IC.volta}</a><span class="onde">${esc(t.titulo)} · ${i + 1} de ${t.paginas.length}</span><span style="width:44px"></span></div>
       <div class="pg-prog"><i style="width:${pct(i + 1, t.paginas.length)}%"></i></div>
-      <div class="chips"><button type="button" class="chip chip-fav${marcas.get('p:' + sl) ? ' on' : ''}" id="btFav">${marcas.get('p:' + sl) ? '★ Favorito' : '☆ Favoritar'}</button><span class="chip">${TIPO_ROTULO[p.tipo]}</span>${p.secao ? `<span class="chip cinza">${esc(p.secao)}</span>` : ''}</div>
+      <div class="chips"><button type="button" class="chip chip-fav${marcas.get('p:' + sl) ? ' on' : ''}" id="btFav">${marcas.get('p:' + sl) ? '★ Favorito' : '☆ Favoritar'}</button>${window.BS_VOZ && BS_VOZ.ok ? '<button type="button" class="chip" id="btOuvir">🔊 Ouvir</button>' : ''}<span class="chip">${TIPO_ROTULO[p.tipo]}</span>${p.secao ? `<span class="chip cinza">${esc(p.secao)}</span>` : ''}</div>
       <h1>${esc(p.titulo)}</h1>${p.subtitulo ? `<p class="sub">${esc(p.subtitulo)}</p>` : ''}
       <article class="conteudo" id="conteudo">${markdown(p.md, C.alias)}</article>
+      ${quizDaPagina(sl)}
       <section class="nota" id="secNota"><h3>📝 O que Deus falou comigo</h3>
         <textarea id="nota" placeholder="Escreva aqui o que você aprendeu ou sentiu. Só você vê estas anotações."></textarea>
         <div class="estado" id="notaEstado"></div></section>
@@ -505,6 +714,10 @@
         ${prox ? `<a class="btn" href="#p-${prox}" aria-label="Próxima página">${IC.seta}</a>` : ''}
       </div></div><aside class="pag-lig" id="pagLig"></aside></div>`;
     arrumarConteudo($('conteudo'));
+    if ($('quizPag')) ligarQuiz($('quizPag'));
+    if ($('btOuvir')) $('btOuvir').onclick = () => { const b = $('btOuvir'); if (BS_VOZ.ativo) return BS_VOZ.parar();
+      const partes = [p.titulo + '.', ...[...$('conteudo').querySelectorAll('h2,h3,p,li,blockquote')].filter(el => !el.closest('.lig-orig') && !el.querySelector('p,li')).map(el => el.innerText)];
+      b.textContent = '⏹ Parar'; BS_VOZ.falar(partes, () => { if ($('btOuvir')) $('btOuvir').textContent = '🔊 Ouvir'; }); };
     const lig = app.querySelector('.ligacoes');
     if (lig) { const tit = lig.previousElementSibling; $('pagLig').innerHTML = `<div class="card"><p class="rot-lig">Ligações</p>${lig.outerHTML}</div>`; lig.classList.add('lig-orig'); if (tit) tit.classList.add('lig-orig'); }
     const atual = app.querySelector('.pag-ind a.on'), cx = app.querySelector('.pag-ind .card'); if (atual && cx && atual.offsetTop > cx.clientHeight - 80) cx.scrollTop = atual.offsetTop - cx.clientHeight / 2;
@@ -620,6 +833,13 @@
       if (its.length) lista.push({ id: 'auto:t:' + t.id, grupo: 'trilha', titulo: t.titulo, desc: t.descricao, itens: its, ritmos: [14, 28, 56] }); });
     lista.push({ id: 'auto:biblia', grupo: 'leitura', titulo: 'Ler a Bíblia inteira', desc: 'Os 1.189 capítulos, de Gênesis a Apocalipse, na ordem dos livros.', itens: capsDe(cods), ritmos: [90, 180, 365] });
     lista.push({ id: 'auto:nt', grupo: 'leitura', titulo: 'Novo Testamento', desc: 'Os 260 capítulos, de Mateus a Apocalipse.', itens: capsDe(cods.slice(39)), ritmos: [30, 90, 180] });
+    // Ordem cronológica e Paulo: faixas "COD" (livro todo) ou "COD:a-b" (capítulos a até b).
+    const faixas = str => str.split(' ').flatMap(f => { const [c, r] = f.split(':'); if (!B.INFO[c]) return [];
+      const [a, b] = r ? r.split('-').map(Number) : [1, B.INFO[c].k]; return Array.from({ length: (b || a) - a + 1 }, (_, i) => ({ t: 'c', v: c + '.' + (a + i) })); });
+    lista.push({ id: 'auto:crono', grupo: 'leitura', titulo: 'A Bíblia em ordem cronológica', desc: 'Os 1.189 capítulos na ordem em que os fatos aconteceram: Jó junto dos patriarcas, Crônicas junto de Reis, os profetas no tempo dos reis, e as cartas de Paulo dentro de Atos. ⚖️ A posição de alguns livros segue as datas mais aceitas pelos estudiosos (fora da Bíblia) e há quem os coloque em outro ponto.',
+      itens: faixas('GEN:1-11 JOB GEN:12-50 EXO LEV NUM DEU PSA:90-90 JOS JDG RUT 1SA 2SA 1CH PSA:1-89 PSA:91-150 1KI:1-11 2CH:1-9 PRO ECC SNG 1KI:12-22 2KI:1-17 2CH:10-28 JON AMO HOS JOL ISA:1-39 MIC 2KI:18-25 2CH:29-36 ISA:40-66 NAM ZEP HAB JER LAM OBA EZK DAN EZR:1-6 HAG ZEC EST EZR:7-10 NEH MAL MRK MAT LUK JHN ACT:1-14 JAS GAL ACT:15-17 1TH 2TH ACT:18-19 1CO 2CO ACT:20-20 ROM ACT:21-28 EPH PHP COL PHM 1TI TIT 1PE 2TI 2PE HEB JUD 1JN 2JN 3JN REV'), ritmos: [180, 365] });
+    lista.push({ id: 'auto:paulo', grupo: 'leitura', titulo: 'Paulo e as cartas em ordem', desc: 'A vida de Paulo em Atos, com cada carta lida no momento em que foi escrita. ⚖️ A data de Gálatas e a ordem das últimas cartas têm mais de uma opinião entre os estudiosos (fora da Bíblia).',
+      itens: [...(itemJornada('Paulo') ? [itemJornada('Paulo')] : []), ...faixas('ACT:7-9 ACT:11-14 GAL ACT:15-17 1TH 2TH ACT:18-19 1CO 2CO ACT:20-20 ROM ACT:21-28 EPH PHP COL PHM 1TI TIT 2TI')], ritmos: [30, 60, 90] });
     lista.push({ id: 'auto:sp', grupo: 'leitura', titulo: 'Salmos e Provérbios', desc: 'Cinco salmos e um provérbio, alternados, para orar e viver com sabedoria.', itens: sp, ritmos: [31, 181] });
     return lista;
   }
@@ -821,12 +1041,14 @@
       <div class="card"><p><b>${esc(membro.nome)}</b></p>
         <label style="display:flex;gap:10px;align-items:center;font-weight:400"><input type="checkbox" id="cLembrar" ${lembrar() ? 'checked' : ''} style="width:22px;height:22px;accent-color:var(--az)"> Manter-me conectado neste aparelho</label>
         <p class="mut">Desmarque se este aparelho for usado por outras pessoas: o acesso termina ao fechar o navegador.</p>
-        <p style="margin:14px 0 4px"><b>Tamanho da letra</b></p><div class="linha-acoes"><button class="btn" id="cfMenos">A− Diminuir</button><button class="btn" id="cfMais">A+ Aumentar</button></div></div>
+        <p style="margin:14px 0 4px"><b>Tamanho da letra</b></p><div class="linha-acoes"><button class="btn" id="cfMenos">A− Diminuir</button><button class="btn" id="cfMais">A+ Aumentar</button></div>
+        <p style="margin:14px 0 4px"><b>Aparência</b></p><div class="linha-acoes" id="cfTema">${[['claro', '☀️ Claro'], ['creme', '📜 Creme'], ['escuro', '🌙 Escuro']].map(([k, t]) => `<button class="btn${(document.documentElement.dataset.tema || 'claro') === k ? ' pri' : ''}" data-tema="${k}">${t}</button>`).join('')}</div></div>
       <div class="card" style="margin-top:14px"><h2 style="margin-top:0">Trocar senha</h2>
         <form id="fSenha"><label for="s1">Nova senha (mínimo 6 caracteres)</label><input id="s1" type="password" minlength="6" autocomplete="new-password" required>
         <label for="s2">Repita a nova senha</label><input id="s2" type="password" minlength="6" autocomplete="new-password" required>
         <p class="erro" id="sErro"></p><p class="okmsg" id="sOk"></p><button class="btn pri">Salvar nova senha</button></form></div>`;
     $('cfMenos').onclick = () => mudarFonte(-1); $('cfMais').onclick = () => mudarFonte(1);
+    $('cfTema').querySelectorAll('[data-tema]').forEach(b => b.onclick = () => { BS.mudarTema(b.dataset.tema); $('cfTema').querySelectorAll('[data-tema]').forEach(x => x.classList.toggle('pri', x === b)); });
     $('cLembrar').onchange = async e => {
       setLembrar(e.target.checked);
       const { data: { session } } = await sb.auth.getSession();

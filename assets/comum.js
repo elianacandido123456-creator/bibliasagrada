@@ -112,6 +112,11 @@
     aplicarFonte();
   }
   aplicarFonte();
+  // aparência: claro | creme | escuro
+  function mudarTema(t) { try { localStorage.setItem('bs-tema', t); } catch (e) {} aplicarTema(); }
+  function aplicarTema() { let t = 'claro'; try { t = localStorage.getItem('bs-tema') || 'claro'; } catch (e) {} document.documentElement.dataset.tema = t;
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === 'escuro' ? '#0F141B' : t === 'creme' ? '#F7F1E3' : '#ffffff'; }
+  aplicarTema();
 
   // ---------- conteúdo ----------
   // Prioridade dos links [[ ]]: 1) título/base do título de qualquer página; 2) "outros nomes"; 3) partes de nomes compostos
@@ -174,5 +179,5 @@
     return conteudo;
   }
 
-  window.BS = { sb, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, diasDesde, quando, mudarFonte, carregarConteudo, carregarArquivo, montarAlias, lembrar, setLembrar };
+  window.BS = { sb, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, diasDesde, quando, mudarFonte, mudarTema, carregarConteudo, carregarArquivo, montarAlias, lembrar, setLembrar };
 })();
