@@ -6,7 +6,7 @@ eval(fs.readFileSync(path.join(__dirname, '../assets/biblia.js'), 'utf8'));
 const B = window.BS_BIBLIA, cache = {};
 const livro = c => cache[c] ||= JSON.parse(fs.readFileSync(path.join(__dirname, `../assets/biblia/${c}.json`)));
 let arqs = process.argv.slice(2);
-if (!arqs.length) arqs = fs.readdirSync(path.join(__dirname, '../conteudo')).filter(f => f.endsWith('.md')).map(f => path.join(__dirname, '../conteudo', f)).concat(path.join(__dirname, '../assets/livros.js'), path.join(__dirname, '../assets/glossario.js'));
+if (!arqs.length) arqs = fs.readdirSync(path.join(__dirname, '../conteudo')).filter(f => f.endsWith('.md')).map(f => path.join(__dirname, '../conteudo', f)).concat(path.join(__dirname, '../assets/livros.js'), path.join(__dirname, '../assets/glossario.js'), path.join(__dirname, '../assets/citacoes.js'));
 let total = 0, erros = 0;
 for (const a of arqs) {
   B.inicio();

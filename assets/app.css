@@ -466,3 +466,9 @@ main[data-tela=biblia] .busca,main[data-tela=favoritos] .busca,main[data-tela=tr
 @media(min-width:900px){#avisoFila{bottom:20px}}
 @keyframes pulsoVs{0%{box-shadow:0 0 0 0 rgba(232,163,61,.55)}70%{box-shadow:0 0 0 10px rgba(232,163,61,0)}100%{box-shadow:0 0 0 0 rgba(232,163,61,0)}}
 .leitor-texto .vs.on{border-left:3px solid var(--ouro);animation:pulsoVs 1.2s ease-out 1}
+/* citações AT ↔ NT */
+.leitor-cit{margin:18px 0 0;padding:12px 16px;border-radius:14px;background:#F6F3FB;border:1px solid #E2DAF1;font:15px/1.5 Inter,system-ui,sans-serif}
+.rot-cit{margin:0 0 4px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#5B3FA3;cursor:pointer}
+details.leitor-cit summary{list-style:none}details.leitor-cit summary::-webkit-details-marker{display:none}
+details.leitor-cit summary::after{content:" ▾"}details.leitor-cit[open] summary::after{content:" ▴"}
+.leitor-cit ul{margin:4px 0 0;padding-left:18px}.leitor-cit li{margin:5px 0}

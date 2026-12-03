@@ -165,6 +165,20 @@
     });
   }
 
+  // Índice das citações AT ↔ NT por capítulo (montado na primeira vez)
+  let citIdx = null;
+  function citacoesDoCap(k) {
+    if (!citIdx) {
+      citIdx = {};
+      const ref = t => { const m = linkar(t).match(/data-r="([^"]+)"/); if (!m) return null; const [cod, c, v] = m[1].split('.'); return { cod, c: +c, v: +v, t }; };
+      (window.BS_CITACOES || []).forEach(par => { const [n, a] = par.split('|').map(ref); if (!n || !a) return;
+        (citIdx[n.cod + '.' + n.c] ||= []).push({ v: n.v, html: `${linkar(esc(n.t))} cita ${linkar(esc(a.t))}` });
+        (citIdx[a.cod + '.' + a.c] ||= []).push({ v: a.v, html: `${linkar(esc(a.t))} é citado em ${linkar(esc(n.t))}` }); });
+      Object.values(citIdx).forEach(l => l.sort((x, y) => x.v - y.v));
+    }
+    return citIdx[k] || [];
+  }
+
   async function abrir(cod, c, v1, v2) {
     fechar();
     const inf = INFO[cod], minha = ++vez;
@@ -197,7 +211,10 @@
       if (minha !== vez) return;
       const vs = L.c[c - 1] || [];
       const tit = L.t && L.t[c] ? `<p class="mut"><i>${esc(L.t[c])}</i></p>` : '';
-      caixa.innerHTML = tit + vs.map((t, i) => { const n = i + 1, on = v1 && n >= v1 && n <= (v2 || v1); return `<p class="vs${on ? ' on' : ''}" id="vs-${n}" data-v="${n}"><sup>${n}</sup> ${t ? verso(t) : `<span class="mut">Este versículo não está disponível nesta versão. <a target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}.${n}.ARC">Ler online</a></span>`}</p>`; }).join('') + (() => { const pg = window.BS_BIBLIA.perguntasDoCap ? window.BS_BIBLIA.perguntasDoCap(cod + '.' + c) : []; return pg.length ? `<div class="leitor-perg"><p class="rot-perg">❓ Perguntas sobre este capítulo</p>${pg.map(x => `<a href="#p-${x.sl}">${esc(x.titulo)}</a>`).join('')}</div>` : ''; })() + `<div class="leitor-fim"><p class="mut">📖 Abra também a sua Bíblia e leia o capítulo completo.</p><p class="credito">${CREDITO}</p></div>`;
+      caixa.innerHTML = tit + vs.map((t, i) => { const n = i + 1, on = v1 && n >= v1 && n <= (v2 || v1); return `<p class="vs${on ? ' on' : ''}" id="vs-${n}" data-v="${n}"><sup>${n}</sup> ${t ? verso(t) : `<span class="mut">Este versículo não está disponível nesta versão. <a target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}.${n}.ARC">Ler online</a></span>`}</p>`; }).join('') + (() => { const ci = citacoesDoCap(cod + '.' + c); if (!ci.length) return ''; const nt = inf.i >= 39;
+        const lis = ci.map(x => `<li>${x.html}</li>`).join(''), tit = nt ? '📜 Citações do Antigo Testamento neste capítulo' : '📜 Este capítulo é citado no Novo Testamento';
+        return ci.length > 5 ? `<details class="leitor-cit"><summary class="rot-cit">${tit} (${ci.length})</summary><ul>${lis}</ul></details>` : `<div class="leitor-cit"><p class="rot-cit">${tit}</p><ul>${lis}</ul></div>`; })()
+        + (() => { const pg = window.BS_BIBLIA.perguntasDoCap ? window.BS_BIBLIA.perguntasDoCap(cod + '.' + c) : []; return pg.length ? `<div class="leitor-perg"><p class="rot-perg">❓ Perguntas sobre este capítulo</p>${pg.map(x => `<a href="#p-${x.sl}">${esc(x.titulo)}</a>`).join('')}</div>` : ''; })() + `<div class="leitor-fim"><p class="mut">📖 Abra também a sua Bíblia e leia o capítulo completo.</p><p class="credito">${CREDITO}</p></div>`;
       ligarNomes(caixa, cod, c);
       ligarMarcas(card, caixa, cod, c, vs);
       if (v1) { const el = caixa.querySelector('#vs-' + v1); if (el) el.scrollIntoView({ block: 'center' }); } else caixa.scrollTop = 0;
