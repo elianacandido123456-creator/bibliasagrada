@@ -63,7 +63,7 @@
   let C = null, membro = null, uid = null;
   const lidos = new Set(), semanasFeitas = new Set(), citadoPor = {};
   const TIPO_ROTULO = { pessoa: '👤 Pessoa', tema: '🧵 Tema', lugar: '📍 Lugar', estudo: '✝️ Estudo', pergunta: '❓ Pergunta' };
-  const perguntasCap = {};
+  const perguntasCap = {}, capsPergunta = {}, capsPagCache = {};
   // Nomes de pessoas e lugares que viram link no texto da Bíblia. Só liga o nome ao estudo quando o estudo
   // cita aquele capítulo e o livro é um dos principais do estudo (evita ligar "José" de Gênesis em Mateus 1).
   let nomesIdx = null;
@@ -154,7 +154,7 @@
       }
       if (p.tipo === 'pergunta' && window.BS_BIBLIA) {
         const linha = (p.md.match(/\*\*Passagem principal:\*\*(.*)/) || [])[1] || '';
-        for (const m of BS_BIBLIA.linkar(linha).matchAll(/data-r="([^.]+)\.(\d+)\./g)) (perguntasCap[m[1] + '.' + m[2]] ||= []).includes(sl) || perguntasCap[m[1] + '.' + m[2]].push(sl);
+        for (const m of BS_BIBLIA.linkar(linha).matchAll(/data-r="([^.]+)\.(\d+)\./g)) { (capsPergunta[sl] ||= new Set()).add(m[1] + '.' + m[2]); (perguntasCap[m[1] + '.' + m[2]] ||= []).includes(sl) || perguntasCap[m[1] + '.' + m[2]].push(sl); }
       }
     }
     sb.rpc('registrar_acesso').then(() => {}, () => {});
@@ -493,66 +493,65 @@
     embrulhar(t => t.includes('oracao'), 'oracao');
   }
 
-  // ---------------- quiz: "Onde a Bíblia diz isto?" (gerado das citações de cada estudo) ----------------
-  const citCache = {};
-  function citacoesDe(sl) {
-    if (citCache[sl]) return citCache[sl];
-    const B = BS_BIBLIA, out = [], vistos = new Set(); let cab = '';
-    for (const ln of C.paginas[sl].md.split('\n')) {
-      if (/^#{1,3}\s/.test(ln)) { cab = ln; continue; }
-      B.cabecalho(cab);
-      for (const m of ln.matchAll(/"([^"\n]{25,170})"([^"\n]{0,30}?)\(([^()]{3,60})\)/g)) {
-        const r = /data-r="([^."]+)\.(\d+)\.(\d+)\.(\d*)"/.exec(B.linkar('(' + m[3] + ')'));
-        if (!r) continue;
-        const o = { q: m[1].replace(/[{}*_]/g, '').replace(/^\.\.\.\s*|\s*\.\.\.$/g, '').trim(), cod: r[1], c: +r[2], v1: +r[3], v2: +r[4] || +r[3] };
-        const k = o.cod + '.' + o.c + '.' + o.v1; if (vistos.has(k)) continue; vistos.add(k); out.push(o);
-      }
-    }
-    B.inicio();
-    return (citCache[sl] = out);
-  }
+  // ---------------- quiz: "Onde a Bíblia diz isto?" (frases do próprio estudo, conferidas na Bíblia — assets/quiz.js) ----------------
+  const candCache = {};
+  const candidatasDe = sl => candCache[sl] ||= BS_QUIZ.candidatas(C.paginas[sl].md, BS_BIBLIA);
   const refTxt = o => BS_BIBLIA.nomeCap(o.cod + '.' + o.c) + ':' + o.v1 + (o.v2 > o.v1 ? '-' + o.v2 : '');
+  const capDe = async o => (await BS_BIBLIA.carregar(o.cod)).c[o.c - 1];
+  const validas = async lista => (await Promise.all(lista.map(async o => { try { return BS_QUIZ.confere(o, await capDe(o)) ? o : null; } catch (e) { return null; } }))).filter(Boolean);
   let poolQuiz = null;
   const rnd = seed => () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
   const embaralhar = (arr, r) => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  function montarPergunta(o, r) {
-    poolQuiz ||= Object.keys(C.paginas).flatMap(citacoesDe);
+  async function montarPergunta(o, r) {
+    poolQuiz ||= Object.keys(C.paginas).filter(sl => C.paginas[sl].tipo !== 'pergunta').flatMap(candidatasDe);
     const capOk = x => x.cod + '.' + x.c, usados = new Set([capOk(o)]), dist = [];
-    const mesmo = embaralhar(poolQuiz.filter(x => x.cod === o.cod && !usados.has(capOk(x))), r).slice(0, 1);
-    for (const x of [...mesmo, ...embaralhar(poolQuiz.filter(x => x.cod !== o.cod), r)]) { if (dist.length >= 3) break; if (!usados.has(capOk(x))) { usados.add(capOk(x)); dist.push(x); } }
+    const mesmo = embaralhar(poolQuiz.filter(x => x.cod === o.cod && !usados.has(capOk(x))), r).slice(0, 2);
+    for (const x of [...mesmo, ...embaralhar(poolQuiz.filter(x => x.cod !== o.cod), r)]) {
+      if (dist.length >= 3) break; if (usados.has(capOk(x))) continue;
+      let cap; try { cap = await capDe(x); } catch (e) { continue; }
+      if (BS_QUIZ.confere({ ...o, cod: x.cod, c: x.c, v1: x.v1, v2: x.v2 }, cap)) continue; // a opção errada não pode conter a frase
+      usados.add(capOk(x)); dist.push(x);
+    }
+    if (dist.length < 3) return null;
     const ops = embaralhar([o, ...dist], r);
     return { o, ops, certo: ops.indexOf(o) };
   }
-  function perguntasDaPagina(sl, n = 3) {
-    let h = 0; for (const ch of sl) h = (h * 31 + ch.charCodeAt(0)) % 2147483647;
-    const r = rnd(h || 1), cits = citacoesDe(sl).filter(o => o.q.length <= 160);
-    return embaralhar(cits, r).slice(0, n).map(o => montarPergunta(o, r));
-  }
   const htmlPergunta = (q, i) => `<div class="qz" data-certo="${q.certo}"><p class="qz-p"><small>Pergunta ${i + 1}</small>Onde a Bíblia diz: <q>${esc(q.o.q)}</q>?</p>
-    <div class="qz-op">${q.ops.map((x, k) => `<button type="button" data-k="${k}">${esc(refTxt(x))}</button>`).join('')}</div><p class="qz-fb" aria-live="polite"></p></div>`;
+    <div class="qz-op">${q.ops.map((x, k) => `<button type="button" data-k="${k}" data-r="${x.cod}.${x.c}.${x.v1}.${x.v2}">${esc(refTxt(x))}</button>`).join('')}</div><p class="qz-fb" aria-live="polite"></p></div>`;
   function ligarQuiz(raiz, aoResponder) {
     raiz.querySelectorAll('.qz').forEach(qz => qz.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
       if (qz.dataset.feito) return; qz.dataset.feito = 1;
-      const certo = +qz.dataset.certo, k = +b.dataset.k, ok = k === certo, bc = qz.querySelector(`[data-k="${certo}"]`);
+      const certo = +qz.dataset.certo, ok = +b.dataset.k === certo, bc = qz.querySelector(`[data-k="${certo}"]`);
       b.classList.add(ok ? 'certo' : 'errado'); bc.classList.add('certo');
       const fb = qz.querySelector('.qz-fb');
       fb.innerHTML = (ok ? '✓ Isso mesmo! ' : `A resposta é <b>${esc(bc.textContent)}</b>. `) + `<button type="button" class="qz-abrir">Ler o versículo</button>`;
-      const [cod, c, v1, v2] = (() => { const t = bc.textContent; const x = poolQuiz.find(y => refTxt(y) === t); return [x.cod, x.c, x.v1, x.v2]; })();
-      fb.querySelector('.qz-abrir').onclick = () => BS_BIBLIA.abrir(cod, c, v1, v2);
+      const [cod, c, v1, v2] = bc.dataset.r.split('.');
+      fb.querySelector('.qz-abrir').onclick = () => BS_BIBLIA.abrir(cod, +c, +v1, +v2);
       if (aoResponder) aoResponder(ok);
     }));
   }
-  function quizDaPagina(sl) {
-    if (C.paginas[sl].tipo === 'pergunta') return '';
-    const qs = perguntasDaPagina(sl); if (qs.length < 2) return '';
-    return `<section class="quiz" id="quizPag"><h3>🧠 Teste o que aprendeu</h3><p class="mut" style="margin:-4px 0 10px">Encontre na Bíblia as frases deste estudo.</p>${qs.map(htmlPergunta).join('')}</section>`;
+  const quizDaPagina = sl => C.paginas[sl].tipo === 'pergunta' || !window.BS_QUIZ ? '' : '<section class="quiz oculto" id="quizPag"></section>';
+  async function montarQuizPagina(sl) {
+    const box = $('quizPag'); if (!box) return;
+    let h = 0; for (const ch of sl) h = (h * 31 + ch.charCodeAt(0)) % 2147483647;
+    const r = rnd(h || 1), boas = embaralhar(await validas(candidatasDe(sl)), r);
+    const qs = []; for (const o of boas) { if (qs.length >= 3) break; const q = await montarPergunta(o, r); if (q) qs.push(q); }
+    if (location.hash !== '#p-' + sl || qs.length < 2) { box.remove(); return; }
+    box.innerHTML = `<h3>🧠 Teste o que aprendeu</h3><p class="mut" style="margin:-4px 0 10px">Frases deste estudo. Onde estão na Bíblia?</p>${qs.map(htmlPergunta).join('')}`;
+    box.classList.remove('oculto'); ligarQuiz(box);
   }
-  function revisarTela() {
+  async function revisarTela() {
     const base = Object.keys(C.paginas).filter(sl => lidos.has(sl) && C.paginas[sl].tipo !== 'pergunta');
     const fonte = base.length >= 3 ? base : Object.keys(C.paginas).filter(sl => C.paginas[sl].tipo !== 'pergunta');
     const r = rnd(Date.now() % 2147483647 || 1);
-    const cits = embaralhar(fonte.flatMap(sl => citacoesDe(sl).filter(o => o.q.length <= 160)), r).slice(0, 10);
-    const qs = cits.map(o => montarPergunta(o, r));
+    app.innerHTML = '<p class="mut">Preparando a revisão…</p>';
+    const qs = [];
+    for (const o of embaralhar(fonte.flatMap(candidatasDe), r)) {
+      if (qs.length >= 10) break;
+      if (!(await validas([o])).length) continue;
+      const q = await montarPergunta(o, r); if (q) qs.push(q);
+    }
+    if (location.hash !== '#revisar') return;
     let modo = 'quiz', pos = 0, acertos = 0;
     const topo = `<div class="pg-topo"><a class="voltar" href="#inicio" aria-label="Voltar">${IC.volta}</a><span class="onde">Revisar</span><span style="width:44px"></span></div>
       <section class="semanal"><p class="rot">REVISAR</p><p class="num">Onde a Bíblia diz isto?</p><p class="dica">${base.length >= 3 ? 'Frases dos estudos que você já leu.' : 'Leia alguns estudos e a revisão passa a usar o que você leu. Por enquanto, frases de todos os estudos.'}</p></section>
@@ -681,13 +680,29 @@
       await salvarDiario(editar, { ...o, txt: $('oTxt').value.trim(), por: $('oPor').value.trim(), ...($('oResp') ? { resp: $('oResp').value.trim() } : {}) }); diarioTela(); };
   }
 
+  // "Perguntas sobre este assunto": só entra a pergunta que (1) o próprio estudo cita, ou (2) cuja passagem principal
+  // está nos capítulos que o estudo trabalha, ou (3) cujo título fala do assunto do estudo (nome/apelido).
+  const PARADA_T = new Set('sobre entre quando porque como onde qual quais quem para pelo pela isso essa esse esta este biblia deus senhor'.split(' '));
+  function capsDaPagina(sl) {
+    if (capsPagCache[sl]) return capsPagCache[sl];
+    const set = new Set(), B = BS_BIBLIA;
+    C.paginas[sl].md.split('\n').forEach(l => { if (/^#{1,3}\s/.test(l)) B.cabecalho(l); for (const m of B.linkar(l).matchAll(/data-r="([^.]+)\.(\d+)\./g)) set.add(m[1] + '.' + m[2]); });
+    B.inicio(); return (capsPagCache[sl] = set);
+  }
+  function perguntaDoAssunto(ps, sl) {
+    const p = C.paginas[sl], q = C.paginas[ps];
+    if ([...p.md.matchAll(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g)].some(m => C.alias[norm(m[1])] === ps)) return true;
+    const cp = capsPergunta[ps]; if (cp && [...cp].some(k => capsDaPagina(sl).has(k))) return true;
+    const tq = ' ' + norm(q.titulo) + ' ';
+    return [p.titulo, ...(p.aliases || [])].some(t => norm(t).split(' ').filter(w => w.length >= 5 && !PARADA_T.has(w)).some(w => tq.includes(' ' + w + ' ')));
+  }
   async function pagina(sl) {
     const p = C.paginas[sl];
     if (!p) { app.innerHTML = '<p>Página não encontrada.</p><p><a href="#inicio">Voltar ao início</a></p>'; return; }
     try { localStorage.setItem('bs-ultima', sl); } catch (e) {}
     const t = C.trilhas.find(x => x.paginas.includes(sl));
     const i = t.paginas.indexOf(sl), ant = t.paginas[i - 1], prox = t.paginas[i + 1];
-    const citT = [...(citadoPor[sl] || [])], perg = citT.filter(s => C.paginas[s].tipo === 'pergunta' && p.tipo !== 'pergunta'), cit = citT.filter(s => !perg.includes(s));
+    const citT = [...(citadoPor[sl] || [])], perg = citT.filter(s => C.paginas[s].tipo === 'pergunta' && p.tipo !== 'pergunta' && perguntaDoAssunto(s, sl)), cit = citT.filter(s => !perg.includes(s));
     const lido = lidos.has(sl);
     marcarDia();
     let secI = null;
@@ -714,7 +729,7 @@
         ${prox ? `<a class="btn" href="#p-${prox}" aria-label="Próxima página">${IC.seta}</a>` : ''}
       </div></div><aside class="pag-lig" id="pagLig"></aside></div>`;
     arrumarConteudo($('conteudo'));
-    if ($('quizPag')) ligarQuiz($('quizPag'));
+    montarQuizPagina(sl);
     if ($('btOuvir')) $('btOuvir').onclick = () => { const b = $('btOuvir'); if (BS_VOZ.ativo) return BS_VOZ.parar();
       const partes = [p.titulo + '.', ...[...$('conteudo').querySelectorAll('h2,h3,p,li,blockquote')].filter(el => !el.closest('.lig-orig') && !el.querySelector('p,li')).map(el => el.innerText)];
       b.textContent = '⏹ Parar'; BS_VOZ.falar(partes, () => { if ($('btOuvir')) $('btOuvir').textContent = '🔊 Ouvir'; }); };
