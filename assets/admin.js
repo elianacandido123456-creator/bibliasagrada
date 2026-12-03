@@ -3,12 +3,24 @@
   const { sb, esc, telefoneLimpo, telefoneFormatado, diasDesde, quando, carregarConteudo } = BS;
   const app = document.getElementById('app');
   const $ = id => document.getElementById(id);
-  let C, eu, membros = [], modelos = [], filtro = { q: '', tipo: 'todos' }, souSuper = false, aba = 'membros';
+  let C, eu, membros = [], modelos = [], filtro = { q: '', tipo: 'todos' }, souSuper = false, souAdmin = false, perms = new Set(), aba = 'membros';
   const BASE = location.href.replace(/admin\.html.*$/, '').replace(/[#?].*$/, '');
   const linkConvite = tok => BASE + 'index.html?convite=' + tok;
   const zap = (tel, txt) => 'https://wa.me/' + tel + '?text=' + encodeURIComponent(txt);
 
   $('btSair').onclick = async () => { await sb.auth.signOut(); location.href = 'index.html'; };
+
+  // Módulos que o admin pode liberar para cada líder (mesma lista do banco: 12_igreja.sql)
+  const MODULOS = [
+    ['membros', 'Membros', 'Ver a lista e o progresso, cadastrar membros, gerar link de convite e mandar mensagens.', true],
+    ['avisos', 'Avisos', 'Publicar avisos para a igreja.'], ['agenda', 'Agenda', 'Cultos e programações.'],
+    ['oracao', 'Pedidos de oração', 'Ver e cuidar dos pedidos.'], ['testemunhos', 'Testemunhos', 'Aprovar e publicar testemunhos.'],
+    ['celulas', 'Células', 'Células, presença e visitantes.'], ['discipulado', 'Discipulado', 'Acompanhamento 1 a 1 e integração.'],
+    ['eventos', 'Eventos', 'Criar e organizar retiros, encontros e conferências.'], ['eventos_caixa', 'Caixa dos eventos', 'Pagamentos, parcelas e despesas.'],
+    ['eventos_saude', 'Saúde nos eventos', 'Ver fichas médicas e alergias dos inscritos.'], ['checkin', 'Check-in', 'Recepção dos eventos.'],
+    ['departamentos', 'Departamentos', 'Cronogramas e escalas.'], ['financeiro', 'Financeiro', 'Entradas e saídas da igreja.'], ['relatorios', 'Relatórios', 'Números e acompanhamento.']
+  ];
+  const nomeModulo = k => (MODULOS.find(m => m[0] === k) || [k, k])[1];
 
   // ---------- modal ----------
   function abrirModal(html) { $('modalCorpo').innerHTML = html; $('modal').classList.remove('oculto'); }
@@ -250,7 +262,15 @@
   async function init() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) { location.href = 'index.html'; return; }
-    const { data: m } = await sb.from('membros').select('id,igreja_id,nome,papel').eq('user_id', session.user.id).maybeSingle();
+    let { data: m, error: eM } = await sb.from('membros').select('id,igreja_id,nome,papel,permissoes').eq('user_id', session.user.id).maybeSingle();
+    if (eM) ({ data: m } = await sb.from('membros').select('id,igreja_id,nome,papel').eq('user_id', session.user.id).maybeSingle());
+    souAdmin = !!m && m.papel === 'admin'; perms = new Set(m && m.papel === 'lider' ? m.permissoes || [] : []);
+    if (m && !souAdmin && perms.size) {
+      eu = m;
+      if (!perms.has('membros')) { app.innerHTML = `<div class="card"><h2>Olá, ${esc(m.nome.split(' ')[0])}</h2><p>Você é líder com acesso a: <b>${[...perms].map(nomeModulo).map(esc).join(', ')}</b>.</p><p class="mut">Essas áreas estão chegando ao Painel. Assim que estiverem prontas, aparecem aqui automaticamente.</p><p><a href="index.html">Voltar ao estudo</a></p></div>`; return; }
+      try { C = await carregarConteudo(); } catch (e) { C = { paginas: {}, plano: { semanas: [] } }; }
+      await Promise.all([carregarMembros(), carregarModelos()]); render(); return;
+    }
     if (!m || m.papel !== 'admin') { app.innerHTML = '<div class="card"><h2>Acesso restrito</h2><p>Esta área é apenas para administradores.</p><p><a href="index.html">Voltar ao estudo</a></p></div>'; return; }
     eu = m;
     const { data: sa } = await sb.from('superadmins').select('user_id').eq('user_id', session.user.id).maybeSingle();
@@ -277,8 +297,8 @@
   function abas() {
     return `<div class="linha-acoes" style="margin-bottom:8px">
       <button class="btn ${aba === 'membros' ? 'pri' : ''}" data-aba="membros">👥 Membros</button>
-      <button class="btn ${aba === 'igreja' ? 'pri' : ''}" data-aba="igreja">⛪ Igreja</button>
-      <button class="btn ${aba === 'planos' ? 'pri' : ''}" data-aba="planos">📅 Planos</button>
+      ${souAdmin ? `<button class="btn ${aba === 'igreja' ? 'pri' : ''}" data-aba="igreja">⛪ Igreja</button>
+      <button class="btn ${aba === 'planos' ? 'pri' : ''}" data-aba="planos">📅 Planos</button>` : ''}
       ${souSuper ? `<button class="btn ${aba === 'igrejas' ? 'pri' : ''}" data-aba="igrejas">🏢 Igrejas</button><button class="btn ${aba === 'planosApp' ? 'pri' : ''}" data-aba="planosApp">📱 Planos do app</button><button class="btn ${aba === 'conteudo' ? 'pri' : ''}" data-aba="conteudo">📚 Conteúdo</button>` : ''}</div>`;
   }
   function ligarAbas() {
@@ -287,6 +307,7 @@
 
   function render() {
     if (aba === 'planos') { app.innerHTML = abas() + '<div id="planosAdm"></div>'; ligarAbas(); telaPlanos(); return; }
+    if (!souAdmin) aba = 'membros';
     if (aba === 'igreja') { igEdit = null; app.innerHTML = abas() + '<div id="igrejaAdm"></div>'; ligarAbas(); telaIgreja(); return; }
     if (aba === 'igrejas' && souSuper) { app.innerHTML = abas() + '<div id="igrejasAdm"></div>'; ligarAbas(); telaIgrejas(); return; }
     if (aba === 'planosApp' && souSuper) { app.innerHTML = abas() + '<div id="planosApp"></div>'; ligarAbas(); telaPlanosApp(); return; }
@@ -324,16 +345,16 @@
       </div>
       <div id="tabela"></div>
 
-      <h2>💬 Mensagens prontas</h2>
+      ${souAdmin ? `<h2>💬 Mensagens prontas</h2>
       <p class="mut">Use <b>{nome}</b>, <b>{link}</b> e <b>{semana}</b> no texto: eles são trocados automaticamente para cada pessoa.</p>
       <div id="modelos"></div>
-      <button class="btn" id="btNovoModelo">+ Nova mensagem</button>`;
+      <button class="btn" id="btNovoModelo">+ Nova mensagem</button>` : ''}`;
     ligarAbas();
     $('fNovo').onsubmit = cadastrar;
     $('fq').oninput = e => { filtro.q = e.target.value; tabela(); };
     $('ft').onchange = e => { filtro.tipo = e.target.value; tabela(); };
-    $('btNovoModelo').onclick = () => editarModelo(null);
-    tabela(); listaModelos();
+    if ($('btNovoModelo')) { $('btNovoModelo').onclick = () => editarModelo(null); listaModelos(); }
+    tabela();
   }
 
   function tabela() {
@@ -351,17 +372,17 @@
         const sit = !r.ativado ? '<span class="pill pend">Aguardando 1º acesso</span>' : parado(r) ? '<span class="pill parado">Parado</span>' : '<span class="pill ok">Ativo</span>';
         const pp = totPag() ? Math.round(r.topicos_lidos * 100 / totPag()) : 0;
         return `<tr>
-          <td data-l="Nome">${r.foto ? `<span class="mini-foto" data-foto="${esc(r.foto)}"></span>` : ''}<b>${esc(r.nome)}</b>${r.papel !== 'membro' ? ` <span class="tag">${esc(r.papel)}</span>` : ''}<br><span class="mut">${esc(telefoneFormatado(r.telefone))}</span></td>
+          <td data-l="Nome">${r.foto ? `<span class="mini-foto" data-foto="${esc(r.foto)}"></span>` : ''}<b>${esc(r.nome)}</b>${r.papel !== 'membro' ? ` <span class="tag">${esc(r.papel)}</span>` : ''}${r.papel === 'lider' && (r.permissoes || []).length ? `<br><span class="mut" style="font-size:12px">pode: ${(r.permissoes || []).map(nomeModulo).map(esc).join(', ')}</span>` : ''}<br><span class="mut">${esc(telefoneFormatado(r.telefone))}</span></td>
           <td data-l="Situação">${sit}</td>
           <td data-l="Páginas">${r.topicos_lidos} de ${totPag()} (${pp}%)<div class="barra" style="margin-top:4px"><i style="width:${pp}%"></i></div></td>
           <td data-l="Semanas">${r.semanas_concluidas} de ${totSem()}</td>
           <td data-l="Atividade">${r.ativado ? quando(r.ultima_atividade || r.ultimo_acesso) : '—'}</td>
           <td><div class="linha-acoes">
             <button class="btn zap peq" data-acao="msg" data-id="${r.membro_id}">💬 WhatsApp</button>
-            ${!r.ativado ? `<button class="btn peq" data-acao="copiar" data-id="${r.membro_id}">Copiar link</button><button class="btn peq" data-acao="novolink" data-id="${r.membro_id}">Novo link</button>` : ''}
- ${r.ativado ? `<button class="btn peq" data-acao="senha" data-id="${r.membro_id}">Nova senha</button>` : ''}
-            <button class="btn peq" data-acao="editar" data-id="${r.membro_id}">Editar</button>
-            ${r.membro_id !== eu.id ? `<button class="btn peq" data-acao="remover" data-id="${r.membro_id}">Remover</button>` : ''}
+            ${!r.ativado && r.convite_token ? `<button class="btn peq" data-acao="copiar" data-id="${r.membro_id}">Copiar link</button>` : ''}${!r.ativado && (souAdmin || r.papel === 'membro') ? `<button class="btn peq" data-acao="novolink" data-id="${r.membro_id}">Novo link</button>` : ''}
+            ${souAdmin && r.ativado ? `<button class="btn peq" data-acao="senha" data-id="${r.membro_id}">Nova senha</button>` : ''}
+            ${souAdmin ? `<button class="btn peq" data-acao="editar" data-id="${r.membro_id}">Editar</button>` : ''}
+            ${souAdmin && r.membro_id !== eu.id ? `<button class="btn peq" data-acao="remover" data-id="${r.membro_id}">Remover</button>` : ''}
           </div></td></tr>`;
       }).join('')}</tbody></table></div>`;
     $('tabela').querySelectorAll('button[data-acao]').forEach(b => b.onclick = () => acao(b.dataset.acao, membros.find(r => r.membro_id === b.dataset.id)));
@@ -418,11 +439,18 @@
         <label>Nome</label><input id="eNome" value="${esc(r.nome)}" maxlength="120">
         <label>Telefone</label><input id="eTel" value="${esc(telefoneFormatado(r.telefone))}" ${r.ativado ? 'disabled' : ''}>
         ${r.ativado ? '<p class="mut">O telefone é o login da pessoa e não pode ser alterado depois do primeiro acesso.</p>' : ''}
-        <label>Perfil</label><select id="ePapel" ${r.membro_id === eu.id ? 'disabled' : ''}>${['membro', 'lider', 'admin'].map(p => `<option ${r.papel === p ? 'selected' : ''} value="${p}">${p}</option>`).join('')}</select>
+        <label>Perfil</label><select id="ePapel" ${r.membro_id === eu.id ? 'disabled' : ''}>${[['membro', 'Membro'], ['lider', 'Líder'], ['admin', 'Administrador (pode tudo)']].map(([p, t]) => `<option ${r.papel === p ? 'selected' : ''} value="${p}">${t}</option>`).join('')}</select>
+        ${r.membro_id === eu.id ? '<p class="mut">Você não pode mudar o seu próprio perfil. Peça a outro administrador.</p>' : ''}
+        <div id="ePerms" class="${r.papel === 'lider' ? '' : 'oculto'}"><label style="margin-top:12px">O que este líder pode fazer no Painel</label>
+          <div class="perms">${MODULOS.map(([k, t, d, pronto]) => `<label class="perm"><input type="checkbox" value="${k}" ${(r.permissoes || []).includes(k) ? 'checked' : ''}><span><b>${esc(t)}</b>${pronto ? '' : ' <span class="pill pend">em breve</span>'}<small>${esc(d)}</small></span></label>`).join('')}</div>
+          <p class="mut" style="font-size:13px">Mudar perfil, senha ou remover pessoas continua só com o administrador. Áreas "em breve" já ficam liberadas e aparecem para o líder quando ficarem prontas.</p></div>
         <p class="erro" id="eErro"></p>
         <div class="linha-acoes"><button class="btn pri" id="eSalvar">Salvar</button><button class="btn" data-fechar>Cancelar</button></div>`);
+      $('ePapel').onchange = () => $('ePerms').classList.toggle('oculto', $('ePapel').value !== 'lider');
       $('eSalvar').onclick = async () => {
-        const upd = { nome: $('eNome').value.trim(), papel: $('ePapel').value };
+        const upd = { nome: $('eNome').value.trim() };
+        if (r.membro_id !== eu.id) upd.papel = $('ePapel').value;
+        if (upd.papel === 'lider') upd.permissoes = [...document.querySelectorAll('#ePerms input:checked')].map(x => x.value);
         if (!r.ativado) { const t = telefoneLimpo($('eTel').value); if (!t) return ($('eErro').textContent = 'Telefone inválido.'); upd.telefone = t; }
         const { error } = await sb.from('membros').update(upd).eq('id', r.membro_id);
         if (error) return ($('eErro').textContent = /duplicate|unique/i.test(error.message) ? 'Este telefone já está cadastrado.' : error.message);

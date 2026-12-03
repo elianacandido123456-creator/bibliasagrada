@@ -135,7 +135,8 @@
 
   async function entrar(user) {
     uid = user.id;
-    let { data: m, error } = await sb.from('membros').select('*').eq('user_id', uid).maybeSingle();
+    let { data: m, error } = await sb.from('membros').select('id,igreja_id,nome,papel,foto,permissoes').eq('user_id', uid).maybeSingle();
+    if (error && /foto|permissoes|column/i.test(error.message || '')) ({ data: m, error } = await sb.from('membros').select('id,igreja_id,nome,papel').eq('user_id', uid).maybeSingle());
     if (m) m = { id: m.id, igreja_id: m.igreja_id, nome: m.nome, papel: m.papel, foto: m.foto || null, permissoes: m.permissoes || [] };
     if (error) { const c = LS.get('bs-membro', null); if (c && c.user_id === uid) m = c; }
     else if (m) LS.set('bs-membro', { ...m, user_id: uid });
@@ -152,7 +153,7 @@
       return;
     }
     marcaIgreja();
-    if (m.papel === 'admin') $('btAdmin').classList.remove('oculto');
+    if (m.papel === 'admin' || (m.papel === 'lider' && (m.permissoes || []).length)) $('btAdmin').classList.remove('oculto');
     $('btConta').classList.remove('oculto');
     try { C = await carregarConteudo(); } catch (e) { app.innerHTML = `<p class="erro">${esc(e.message)}</p>`; return; }
     for (const [sl, p] of Object.entries(C.paginas)) {
