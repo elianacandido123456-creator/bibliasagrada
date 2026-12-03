@@ -53,7 +53,8 @@
   const $ = id => document.getElementById(id);
   let C = null, membro = null, uid = null;
   const lidos = new Set(), semanasFeitas = new Set(), citadoPor = {};
-  const TIPO_ROTULO = { pessoa: '👤 Pessoa', tema: '🧵 Tema', lugar: '📍 Lugar', estudo: '✝️ Estudo' };
+  const TIPO_ROTULO = { pessoa: '👤 Pessoa', tema: '🧵 Tema', lugar: '📍 Lugar', estudo: '✝️ Estudo', pergunta: '❓ Pergunta' };
+  const perguntasCap = {}; // 'JHN.3' → [slugs de perguntas cuja passagem principal está nesse capítulo]
 
   $('fMenos').onclick = () => mudarFonte(-1);
   $('fMais').onclick = () => mudarFonte(1);
@@ -115,6 +116,10 @@
         const alvo = C.alias[norm(mm[1])];
         if (alvo && alvo !== sl) (citadoPor[alvo] ||= new Set()).add(sl);
       }
+      if (p.tipo === 'pergunta' && window.BS_BIBLIA) {
+        const linha = (p.md.match(/\*\*Passagem principal:\*\*(.*)/) || [])[1] || '';
+        for (const m of BS_BIBLIA.linkar(linha).matchAll(/data-r="([^.]+)\.(\d+)\./g)) (perguntasCap[m[1] + '.' + m[2]] ||= []).includes(sl) || perguntasCap[m[1] + '.' + m[2]].push(sl);
+      }
     }
     sb.rpc('registrar_acesso').then(() => {}, () => {});
     const conj = t => t === 'topico' ? lidos : t === 'cap' ? capsLidos : semanasFeitas;
@@ -145,6 +150,7 @@
       BS_BIBLIA.getNota = k => notasV.get(k) || '';
       BS_BIBLIA.aoMarcar = (refs, patch) => Promise.all(refs.map(r => salvarMarca(r, patch)));
       BS_BIBLIA.salvarNota = salvarNotaVerso;
+      BS_BIBLIA.perguntasDoCap = k => (perguntasCap[k] || []).map(sl => ({ sl, titulo: C.paginas[sl].titulo }));
       document.addEventListener('bs-cap', async e => { await marcar('cap', e.detail.chave, e.detail.lido); e.detail.depois(); const h = location.hash; if (h === '#biblia' && refrescarBiblia) refrescarBiblia(); else if (h === '#plano' || h === '#biblia') rota(); });
     }
     try { (JSON.parse(localStorage.getItem('bs-dias') || '[]')).forEach(d => diasLeitura.add(d)); } catch (e) {}
@@ -397,7 +403,7 @@
     try { localStorage.setItem('bs-ultima', sl); } catch (e) {}
     const t = C.trilhas.find(x => x.paginas.includes(sl));
     const i = t.paginas.indexOf(sl), ant = t.paginas[i - 1], prox = t.paginas[i + 1];
-    const cit = [...(citadoPor[sl] || [])];
+    const citT = [...(citadoPor[sl] || [])], perg = citT.filter(s => C.paginas[s].tipo === 'pergunta' && p.tipo !== 'pergunta'), cit = citT.filter(s => !perg.includes(s));
     const lido = lidos.has(sl);
     marcarDia();
     let secI = null;
@@ -414,6 +420,7 @@
       <section class="nota" id="secNota"><h3>📝 O que Deus falou comigo</h3>
         <textarea id="nota" placeholder="Escreva aqui o que você aprendeu ou sentiu. Só você vê estas anotações."></textarea>
         <div class="estado" id="notaEstado"></div></section>
+      ${perg.length ? `<section class="citado perguntas-ligadas"><h3>❓ Perguntas sobre este assunto</h3><div class="lista">${perg.map(s => `<a class="item" href="#p-${s}"><span class="dot">?</span><span>${esc(C.paginas[s].titulo)}</span></a>`).join('')}</div></section>` : ''}
       ${cit.length ? `<section class="citado"><h3>🔗 Esta página aparece em</h3>${cit.map(s => `<a class="btn peq" href="#p-${s}">${esc(C.paginas[s].titulo)}</a>`).join('')}</section>` : ''}
       <div class="barra-acao">
         ${ant ? `<a class="btn" href="#p-${ant}" aria-label="Página anterior">${IC.volta}</a>` : ''}
@@ -659,7 +666,7 @@
   let indiceBusca = null;
   function explorar() {
     indiceBusca ||= Object.entries(C.paginas).map(([s, p]) => [s, p, norm(p.titulo + ' ' + p.md)]);
-    const grupos = [['pessoa', '👤 Pessoas'], ['tema', '🧵 Temas'], ['lugar', '📍 Lugares'], ['estudo', '✝️ Estudos sobre Jesus']];
+    const grupos = [['pergunta', '❓ Perguntas'], ['pessoa', '👤 Pessoas'], ['tema', '🧵 Temas'], ['lugar', '📍 Lugares'], ['estudo', '✝️ Estudos sobre Jesus']];
     app.innerHTML = `<p><a href="#inicio">← Início</a></p><h1>Explorar</h1>
       <div class="busca"><input id="q" type="search" placeholder="Busque: graça, Abraão, cordeiro, Egito…" autocomplete="off"></div>
       <div id="res"></div>`;

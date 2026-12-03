@@ -411,3 +411,10 @@ main[data-tela=livros]{max-width:1240px}
 .fav-n{margin:6px 0 0;font-size:14px;color:var(--mut);font-style:italic}
 main[data-tela=favoritos]{max-width:900px}
 @media(min-width:1100px){.fav-lista{grid-template-columns:1fr 1fr}}
+/* perguntas */
+.leitor-perg{margin:18px 0 0;padding:14px 16px;border-radius:14px;background:#F2F6FD;border:1px solid #D9E5F7;font-family:Inter,system-ui,sans-serif}
+.rot-perg{margin:0 0 6px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--az)}
+.leitor-perg a{display:block;padding:6px 0;font-size:15px;font-weight:600;text-decoration:none;border-top:1px solid #E1EAF7}
+.leitor-perg a:first-of-type{border-top:0}
+.perguntas-ligadas .lista{margin-top:8px}
+.perguntas-ligadas .item{display:flex;flex-direction:row;align-items:center;gap:12px;margin:0;text-align:left;font-weight:600}

@@ -4,7 +4,7 @@
   const slugify = t => norm(t).replace(/ /g, '-').slice(0, 120);
   const MINUSC = new Set(['e', 'de', 'da', 'do', 'das', 'dos', 'a', 'o', 'as', 'os', 'em', 'no', 'na', 'ao']);
   const bonito = t => t.toLowerCase().split(/\s+/).map((p, i) => (i && MINUSC.has(p)) ? p : p.charAt(0).toUpperCase() + p.slice(1)).join(' ');
-  const TIPOS = { pessoa: '👤 Pessoa', tema: '🧵 Tema', lugar: '📍 Lugar', estudo: '✝️ Estudo' };
+  const TIPOS = { pessoa: '👤 Pessoa', tema: '🧵 Tema', lugar: '📍 Lugar', estudo: '✝️ Estudo', pergunta: '❓ Pergunta' };
   let U, box, T = [], P = [], S = [], CFG = {}, selT = null, selP = null, sub = 'paginas';
   const $ = id => document.getElementById(id);
   const area = () => $('edArea');
@@ -242,7 +242,7 @@
 
   // ---------------- importar .md ----------------
   function parseMd(txt) {
-    const TIP = { '👤': 'pessoa', '🧵': 'tema', '📍': 'lugar' }, out = [];
+    const TIP = { '👤': 'pessoa', '🧵': 'tema', '📍': 'lugar', '❓': 'pergunta' }, out = [];
     const limpar = c => c.replace(/\n-{3,}\s*\n-{3,}\s*$/, '').replace(/\n-{3,}\s*$/, '').trim();
     for (const b of txt.replace(/\r/g, '').split(/^# /m).slice(1)) {
       const cab = b.split('\n')[0].trim(); let corpo = limpar(b.slice(b.indexOf('\n') + 1));
@@ -259,6 +259,13 @@
         continue;
       }
       if (/^TEMA:/i.test(resto)) resto = resto.slice(5).trim();
+      if (TIP[em] === 'pergunta') { // perguntas: o título fica como foi escrito (sem subtítulo)
+        let al = [], sc = '';
+        corpo = corpo.replace(/<!--\s*secao:\s*([\s\S]*?)-->\s*/i, (_, l) => { sc = l.trim(); return ''; }).trim();
+        corpo = corpo.replace(/<!--\s*aliases:\s*([\s\S]*?)-->\s*/i, (_, l) => { al = l.split(',').map(x => x.trim()).filter(Boolean); return ''; }).trim();
+        out.push({ titulo: resto.trim(), subtitulo: '', tipo: 'pergunta', md: corpo, aliases: al, secao: sc });
+        continue;
+      }
       const i = resto.indexOf(':');
       let aliases = [], secao = '';
       corpo = corpo.replace(/<!--\s*secao:\s*([\s\S]*?)-->\s*/i, (_, l) => { secao = l.trim(); return ''; }).trim();

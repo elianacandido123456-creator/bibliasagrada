@@ -54,6 +54,7 @@
   let modal = null, vez = 0;
   function fechar() { if (modal) { modal.remove(); modal = null; document.removeEventListener('keydown', tecla); } }
   function tecla(e) { if (e.key === 'Escape') fechar(); }
+  window.addEventListener('hashchange', () => fechar());
 
   // Marcações: tocar no versículo seleciona; a barra permite cor, favorito, nota, copiar e compartilhar.
   const CORES = ['amarelo', 'verde', 'azul', 'rosa'];
@@ -132,7 +133,7 @@
     else {
       modal = document.createElement('div'); modal.className = 'modal biblia-modal'; modal.appendChild(card);
       document.body.appendChild(modal); document.addEventListener('keydown', tecla);
-      modal.addEventListener('click', e => { if (e.target === modal || e.target.closest('[data-fechar]')) fechar(); });
+      modal.addEventListener('click', e => { if (e.target === modal || e.target.closest('[data-fechar]') || e.target.closest('a[href^="#"]')) fechar(); });
     }
     const bLido = card.querySelector('#capLido'), chave = cod + '.' + c;
     const pintar = () => { const l = estaLido(chave); bLido.className = 'btn ' + (l ? 'ok' : 'pri'); bLido.textContent = l ? '✓ Capítulo lido' : 'Marcar capítulo como lido'; };
@@ -147,7 +148,7 @@
       if (minha !== vez) return;
       const vs = L.c[c - 1] || [];
       const tit = L.t && L.t[c] ? `<p class="mut"><i>${esc(L.t[c])}</i></p>` : '';
-      caixa.innerHTML = tit + vs.map((t, i) => { const n = i + 1, on = v1 && n >= v1 && n <= (v2 || v1); return `<p class="vs${on ? ' on' : ''}" id="vs-${n}" data-v="${n}"><sup>${n}</sup> ${t ? verso(t) : `<span class="mut">Este versículo não está disponível nesta versão. <a target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}.${n}.ARC">Ler online</a></span>`}</p>`; }).join('') + `<div class="leitor-fim"><p class="mut">📖 Abra também a sua Bíblia e leia o capítulo completo.</p><p class="credito">${CREDITO}</p></div>`;
+      caixa.innerHTML = tit + vs.map((t, i) => { const n = i + 1, on = v1 && n >= v1 && n <= (v2 || v1); return `<p class="vs${on ? ' on' : ''}" id="vs-${n}" data-v="${n}"><sup>${n}</sup> ${t ? verso(t) : `<span class="mut">Este versículo não está disponível nesta versão. <a target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}.${n}.ARC">Ler online</a></span>`}</p>`; }).join('') + (() => { const pg = window.BS_BIBLIA.perguntasDoCap ? window.BS_BIBLIA.perguntasDoCap(cod + '.' + c) : []; return pg.length ? `<div class="leitor-perg"><p class="rot-perg">❓ Perguntas sobre este capítulo</p>${pg.map(x => `<a href="#p-${x.sl}">${esc(x.titulo)}</a>`).join('')}</div>` : ''; })() + `<div class="leitor-fim"><p class="mut">📖 Abra também a sua Bíblia e leia o capítulo completo.</p><p class="credito">${CREDITO}</p></div>`;
       ligarMarcas(card, caixa, cod, c, vs);
       if (v1) { const el = caixa.querySelector('#vs-' + v1); if (el) el.scrollIntoView({ block: 'center' }); } else caixa.scrollTop = 0;
     } catch (e) {
