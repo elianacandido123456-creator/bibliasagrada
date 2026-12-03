@@ -118,6 +118,43 @@
     const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === 'escuro' ? '#0F141B' : t === 'creme' ? '#F7F1E3' : '#ffffff'; }
   aplicarTema();
 
+  // ---------- igreja: cores (8 opções com boa leitura) e imagens ----------
+  const CORES_IGREJA = {
+    azul: ['Azul', '#1E5FB8', '#174C93', '#E8F0FB', '#6FA8F0'], vinho: ['Vinho', '#8E2A3B', '#6E1F2D', '#F6E9EC', '#E28C9B'],
+    verde: ['Verde', '#1D7A4C', '#155C39', '#E3F3EA', '#6FCF9B'], roxo: ['Roxo', '#5B3FA3', '#46307F', '#EEE9F8', '#B39CF0'],
+    petroleo: ['Petróleo', '#0F6E7A', '#0B545D', '#E2F2F4', '#6CC6D1'], terracota: ['Terracota', '#B5531B', '#8E4015', '#FBEDE4', '#F0A273'],
+    grafite: ['Grafite', '#374151', '#1F2937', '#EDEFF2', '#C3CAD5'], dourado: ['Dourado', '#8A5A00', '#6B4600', '#F8F0DC', '#E8B95A']
+  };
+  function aplicarCorIgreja(cor) {
+    const c = CORES_IGREJA[cor] || CORES_IGREJA.azul; let el = document.getElementById('corIgreja');
+    if (!el) { el = document.createElement('style'); el.id = 'corIgreja'; document.head.appendChild(el); }
+    el.textContent = `:root{--az:${c[1]};--az2:${c[2]};--azc:${c[3]}}html[data-tema="escuro"]{--az:${c[4]};--az2:${c[4]};--azc:#1D2A3B}`;
+  }
+  // Diminui a imagem antes de enviar (lado maior = max). PNG mantém transparência (logo).
+  function redimensionar(arquivo, max, tipo) {
+    return new Promise((ok, erro) => {
+      if (!/^image\//.test(arquivo.type)) return erro(new Error('Escolha uma imagem (JPG, PNG ou WEBP).'));
+      const img = new Image(), url = URL.createObjectURL(arquivo);
+      img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+        cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        URL.revokeObjectURL(url); cv.toBlob(b => b ? ok(b) : erro(new Error('Não foi possível ler a imagem.')), tipo, 0.85); };
+      img.onerror = () => { URL.revokeObjectURL(url); erro(new Error('Não foi possível ler a imagem.')); };
+      img.src = url;
+    });
+  }
+  // Link temporário (1 dia) para arquivo privado da igreja, com cache local
+  async function urlArquivo(caminho) {
+    if (!caminho) return null;
+    const k = 'bs-url:' + caminho; try { const c = JSON.parse(localStorage.getItem(k) || 'null'); if (c && c.exp > Date.now()) return c.u; } catch (e) {}
+    try { const { data, error } = await sb.storage.from('igrejas').createSignedUrl(caminho, 86400); if (error || !data) return null;
+      try { localStorage.setItem(k, JSON.stringify({ u: data.signedUrl, exp: Date.now() + 82800e3 })); } catch (e) {} return data.signedUrl; } catch (e) { return null; }
+  }
+  const esquecerUrl = caminho => { try { localStorage.removeItem('bs-url:' + caminho); } catch (e) {} };
+  async function enviarImagem(caminho, blob, tipo) {
+    const { error } = await sb.storage.from('igrejas').upload(caminho, blob, { upsert: true, contentType: tipo, cacheControl: '3600' });
+    if (error) throw new Error(error.message); esquecerUrl(caminho); return caminho;
+  }
+
   // ---------- conteúdo ----------
   // Prioridade dos links [[ ]]: 1) título/base do título de qualquer página; 2) "outros nomes"; 3) partes de nomes compostos
   function montarAlias(paginas) {
@@ -179,5 +216,5 @@
     return conteudo;
   }
 
-  window.BS = { sb, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, diasDesde, quando, mudarFonte, mudarTema, carregarConteudo, carregarArquivo, montarAlias, lembrar, setLembrar };
+  window.BS = { sb, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, diasDesde, quando, mudarFonte, mudarTema, CORES_IGREJA, aplicarCorIgreja, redimensionar, urlArquivo, esquecerUrl, enviarImagem, carregarConteudo, carregarArquivo, montarAlias, lembrar, setLembrar };
 })();

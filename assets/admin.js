@@ -171,6 +171,82 @@
     };
   }
 
+  // ---------- ⛪ Igreja (admin): nome, cidade, logo, cor e história ----------
+  let igEdit = null, igLogoBlob = null;
+  async function telaIgreja() {
+    const box = $('igrejaAdm');
+    if (!igEdit) {
+      const { data, error } = await sb.from('igrejas').select('*').eq('id', eu.igreja_id).maybeSingle();
+      if (error || !data) { box.innerHTML = `<p class="erro">Não foi possível carregar a igreja${error ? ': ' + esc(error.message) : ''}.</p>`; return; }
+      if (data.cor === undefined) { box.innerHTML = '<p class="erro">Rode o arquivo supabase/12_igreja.sql no Supabase para liberar esta tela.</p>'; return; }
+      igEdit = data; igLogoBlob = null;
+    }
+    const I = igEdit, cores = BS.CORES_IGREJA;
+    box.innerHTML = `<h1>Nossa igreja</h1><p class="mut">Estes dados aparecem para os membros no app: o logo e o nome no topo, a cor nos botões e a história na tela "Nossa igreja".</p>
+      <div class="card"><label for="igN">Nome da igreja</label><input id="igN" maxlength="120" value="${esc(I.nome)}">
+        <label for="igC">Cidade</label><input id="igC" maxlength="80" value="${esc(I.cidade || '')}" placeholder="Ex.: Mesquita, RJ">
+        <label>Logo</label><div class="foto-linha"><div class="igreja-logo peq" id="igLogoPrev">⛪</div>
+          <div class="linha-acoes"><label class="btn peq" style="cursor:pointer">📷 ${I.logo ? 'Trocar logo' : 'Enviar logo'}<input type="file" id="igLogoArq" accept="image/*" hidden></label>${I.logo || igLogoBlob ? '<button class="btn peq" id="igLogoTirar">Tirar logo</button>' : ''}</div></div>
+        <p class="mut" style="font-size:13px">PNG com fundo transparente fica melhor. A imagem é reduzida automaticamente.</p>
+        <label>Cor da igreja</label><div class="cores-ig">${Object.entries(cores).map(([k, c]) => `<button type="button" class="cor-ig${I.cor === k ? ' on' : ''}" data-cor="${k}" style="--c:${c[1]}"><i></i>${esc(c[0])}</button>`).join('')}</div>
+        <label for="igH">Nossa história</label><textarea id="igH" maxlength="6000" style="min-height:180px" placeholder="Como a igreja começou, a visão, os pastores…">${esc(I.historia || '')}</textarea>
+      </div>
+      <div class="linha-acoes" style="margin-top:14px"><button class="btn pri" id="igSalvar">Salvar</button><span class="estado" id="igEst"></span></div>`;
+    const prev = $('igLogoPrev');
+    if (igLogoBlob) prev.innerHTML = `<img src="${URL.createObjectURL(igLogoBlob)}" alt="">`;
+    else if (I.logo) BS.urlArquivo(I.logo).then(u => { if (u && prev.isConnected) prev.innerHTML = `<img src="${esc(u)}" alt="">`; });
+    const ler = () => { I.nome = $('igN').value; I.cidade = $('igC').value; I.historia = $('igH').value; };
+    box.querySelectorAll('[data-cor]').forEach(b => b.onclick = () => { ler(); I.cor = b.dataset.cor; telaIgreja(); });
+    $('igLogoArq').onchange = async e => { const f = e.target.files[0]; if (!f) return; ler();
+      try { igLogoBlob = await BS.redimensionar(f, 512, 'image/png'); telaIgreja(); } catch (err) { $('igEst').textContent = err.message; } };
+    if ($('igLogoTirar')) $('igLogoTirar').onclick = () => { ler(); igLogoBlob = null; I.logo = null; I._tirarLogo = true; telaIgreja(); };
+    $('igSalvar').onclick = async () => {
+      ler(); const est = $('igEst'); est.textContent = 'Salvando…'; $('igSalvar').disabled = true;
+      try {
+        let logo = I.logo || null;
+        if (igLogoBlob) logo = await BS.enviarImagem(`${eu.igreja_id}/logo.png`, igLogoBlob, 'image/png');
+        else if (I._tirarLogo) { await sb.storage.from('igrejas').remove([`${eu.igreja_id}/logo.png`]).catch(() => {}); BS.esquecerUrl(`${eu.igreja_id}/logo.png`); }
+        const { error } = await sb.rpc('salvar_minha_igreja', { p_nome: I.nome, p_cidade: I.cidade, p_cor: I.cor, p_historia: I.historia, p_logo: logo });
+        if (error) throw new Error(error.message);
+        igEdit = null; alertaRapido('Igreja salva ✓'); try { localStorage.removeItem('bs-igreja'); } catch (e) {} telaIgreja();
+      } catch (err) { est.textContent = 'Não foi possível salvar: ' + err.message; $('igSalvar').disabled = false; }
+    };
+  }
+
+  // ---------- 🏢 Igrejas (só o dono da plataforma) ----------
+  async function telaIgrejas(novo) {
+    const box = $('igrejasAdm');
+    const { data, error } = await sb.rpc('super_igrejas');
+    if (error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(error.message)}. Rode o arquivo supabase/12_igreja.sql.</p>`; return; }
+    box.innerHTML = `<h1>Igrejas</h1><p class="mut">Crie uma igreja e envie o link de primeiro acesso ao responsável. Ele entra como administrador e cadastra os membros.</p>
+      ${novo ? `<div class="card" style="border-color:var(--ok)"><h3 style="margin-top:0">✓ ${esc(novo.igreja)} criada</h3><p>Link de primeiro acesso de <b>${esc(novo.nome)}</b>:</p><p><input readonly value="${esc(novo.link)}" onclick="this.select()"></p>
+        <div class="linha-acoes"><a class="btn zap" target="_blank" rel="noopener" href="${esc(zap(novo.tel, novo.msg))}">💬 Enviar no WhatsApp</a><button class="btn" id="igCopiar">Copiar link</button></div></div>` : ''}
+      <div class="card" style="margin-top:12px"><h3 style="margin-top:0">Nova igreja</h3>
+        <form id="fIgNova"><label for="niN">Nome da igreja</label><input id="niN" maxlength="120" required>
+        <label for="niC">Cidade</label><input id="niC" maxlength="80">
+        <label for="niP">Nome do pastor ou responsável</label><input id="niP" maxlength="120" required>
+        <label for="niT">WhatsApp do responsável</label><input id="niT" inputmode="tel" placeholder="(21) 99999-9999" required>
+        <p class="erro" id="niErro"></p><button class="btn pri">Criar igreja</button></form></div>
+      <div class="scroll" style="margin-top:14px"><table class="adm"><thead><tr><th>Igreja</th><th>Membros</th><th>Administrador</th><th>Último acesso</th><th>Situação</th><th></th></tr></thead><tbody>
+      ${(data || []).map(r => `<tr><td data-l="Igreja"><b>${esc(r.nome)}</b>${r.cidade ? `<br><span class="mut">${esc(r.cidade)}</span>` : ''}</td>
+        <td data-l="Membros">${r.ativados} de ${r.membros} ativos</td><td data-l="Admin">${esc(r.admins || '—')}</td><td data-l="Acesso">${quando(r.ultimo_acesso)}</td>
+        <td data-l="Situação"><span class="pill ${r.ativo ? 'ok' : 'pend'}">${r.ativo ? 'ativa' : 'suspensa'}</span></td>
+        <td>${r.id === eu.igreja_id ? '<span class="mut">sua igreja</span>' : `<button class="btn peq" data-at="${r.id}" data-v="${r.ativo ? 0 : 1}">${r.ativo ? 'Suspender' : 'Reativar'}</button>`}</td></tr>`).join('')}</tbody></table></div>`;
+    if ($('igCopiar')) $('igCopiar').onclick = async () => { try { await navigator.clipboard.writeText(novo.link); alertaRapido('Link copiado ✓'); } catch (e) {} };
+    $('fIgNova').onsubmit = async e => {
+      e.preventDefault(); const tel = telefoneLimpo($('niT').value), nome = $('niP').value.trim(), ig = $('niN').value.trim();
+      if (!tel) { $('niErro').textContent = 'Telefone inválido. Use DDD + número.'; return; }
+      const { data: tok, error: er } = await sb.rpc('super_criar_igreja', { p_nome: ig, p_cidade: $('niC').value.trim(), p_admin_nome: nome, p_admin_tel: tel });
+      if (er) { $('niErro').textContent = er.message; return; }
+      const link = linkConvite(tok);
+      telaIgrejas({ igreja: ig, nome, tel, link, msg: `Olá, ${nome.split(' ')[0]}! 🙏 A ${ig} já está cadastrada no Bíblia Sagrada. Acesse pelo link abaixo, confirme seu nome e crie sua senha. Você entra como administrador e pode cadastrar os membros:\n${link}` });
+    };
+    box.querySelectorAll('[data-at]').forEach(b => b.onclick = async () => {
+      const on = b.dataset.v === '1'; if (!on && !confirm('Suspender esta igreja? Os membros dela deixam de acessar o app até você reativar.')) return;
+      const { error: er } = await sb.rpc('super_ativar_igreja', { p_id: b.dataset.at, p_ativo: on }); if (er) return alert(er.message); telaIgrejas();
+    });
+  }
+
   async function init() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) { location.href = 'index.html'; return; }
@@ -201,8 +277,9 @@
   function abas() {
     return `<div class="linha-acoes" style="margin-bottom:8px">
       <button class="btn ${aba === 'membros' ? 'pri' : ''}" data-aba="membros">👥 Membros</button>
+      <button class="btn ${aba === 'igreja' ? 'pri' : ''}" data-aba="igreja">⛪ Igreja</button>
       <button class="btn ${aba === 'planos' ? 'pri' : ''}" data-aba="planos">📅 Planos</button>
-      ${souSuper ? `<button class="btn ${aba === 'planosApp' ? 'pri' : ''}" data-aba="planosApp">📱 Planos do app</button><button class="btn ${aba === 'conteudo' ? 'pri' : ''}" data-aba="conteudo">📚 Conteúdo</button>` : ''}</div>`;
+      ${souSuper ? `<button class="btn ${aba === 'igrejas' ? 'pri' : ''}" data-aba="igrejas">🏢 Igrejas</button><button class="btn ${aba === 'planosApp' ? 'pri' : ''}" data-aba="planosApp">📱 Planos do app</button><button class="btn ${aba === 'conteudo' ? 'pri' : ''}" data-aba="conteudo">📚 Conteúdo</button>` : ''}</div>`;
   }
   function ligarAbas() {
     app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; render(); });
@@ -210,6 +287,8 @@
 
   function render() {
     if (aba === 'planos') { app.innerHTML = abas() + '<div id="planosAdm"></div>'; ligarAbas(); telaPlanos(); return; }
+    if (aba === 'igreja') { igEdit = null; app.innerHTML = abas() + '<div id="igrejaAdm"></div>'; ligarAbas(); telaIgreja(); return; }
+    if (aba === 'igrejas' && souSuper) { app.innerHTML = abas() + '<div id="igrejasAdm"></div>'; ligarAbas(); telaIgrejas(); return; }
     if (aba === 'planosApp' && souSuper) { app.innerHTML = abas() + '<div id="planosApp"></div>'; ligarAbas(); telaPlanosApp(); return; }
     if (aba === 'conteudo' && souSuper) {
       app.innerHTML = abas() + '<div id="editor"></div>'; ligarAbas();
@@ -272,7 +351,7 @@
         const sit = !r.ativado ? '<span class="pill pend">Aguardando 1º acesso</span>' : parado(r) ? '<span class="pill parado">Parado</span>' : '<span class="pill ok">Ativo</span>';
         const pp = totPag() ? Math.round(r.topicos_lidos * 100 / totPag()) : 0;
         return `<tr>
-          <td data-l="Nome"><b>${esc(r.nome)}</b>${r.papel !== 'membro' ? ` <span class="tag">${esc(r.papel)}</span>` : ''}<br><span class="mut">${esc(telefoneFormatado(r.telefone))}</span></td>
+          <td data-l="Nome">${r.foto ? `<span class="mini-foto" data-foto="${esc(r.foto)}"></span>` : ''}<b>${esc(r.nome)}</b>${r.papel !== 'membro' ? ` <span class="tag">${esc(r.papel)}</span>` : ''}<br><span class="mut">${esc(telefoneFormatado(r.telefone))}</span></td>
           <td data-l="Situação">${sit}</td>
           <td data-l="Páginas">${r.topicos_lidos} de ${totPag()} (${pp}%)<div class="barra" style="margin-top:4px"><i style="width:${pp}%"></i></div></td>
           <td data-l="Semanas">${r.semanas_concluidas} de ${totSem()}</td>
@@ -286,6 +365,7 @@
           </div></td></tr>`;
       }).join('')}</tbody></table></div>`;
     $('tabela').querySelectorAll('button[data-acao]').forEach(b => b.onclick = () => acao(b.dataset.acao, membros.find(r => r.membro_id === b.dataset.id)));
+    $('tabela').querySelectorAll('[data-foto]').forEach(el => BS.urlArquivo(el.dataset.foto).then(u => { if (u) el.style.backgroundImage = `url("${u}")`; }));
   }
 
   function textoModelo(mod, r) {

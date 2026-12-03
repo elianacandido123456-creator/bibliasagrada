@@ -1,7 +1,7 @@
 // Página do aluno: login, primeiro acesso, estudo, progresso e anotações
 (function () {
   const diasLeitura = new Set(), capsLidos = new Set(), marcas = new Map(), notasV = new Map();
-  let meuPlano = null, planosIgreja = [];
+  let meuPlano = null, planosIgreja = [], igreja = null;
   const LS = {
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -135,7 +135,8 @@
 
   async function entrar(user) {
     uid = user.id;
-    let { data: m, error } = await sb.from('membros').select('id,igreja_id,nome,papel').eq('user_id', uid).maybeSingle();
+    let { data: m, error } = await sb.from('membros').select('*').eq('user_id', uid).maybeSingle();
+    if (m) m = { id: m.id, igreja_id: m.igreja_id, nome: m.nome, papel: m.papel, foto: m.foto || null, permissoes: m.permissoes || [] };
     if (error) { const c = LS.get('bs-membro', null); if (c && c.user_id === uid) m = c; }
     else if (m) LS.set('bs-membro', { ...m, user_id: uid });
     $('btSair').classList.remove('oculto');
@@ -144,6 +145,13 @@
       return;
     }
     membro = m;
+    const rIg = await sb.from('igrejas').select('*').eq('id', m.igreja_id).maybeSingle();
+    if (rIg.error) igreja = LS.get('bs-igreja', null); else { igreja = rIg.data || null; LS.set('bs-igreja', igreja); }
+    if (igreja && igreja.ativo === false) {
+      app.innerHTML = `<div class="auth"><div class="card"><h2>Acesso suspenso</h2><p>O acesso da ${esc(igreja.nome)} está suspenso no momento. Fale com o responsável pela sua igreja.</p></div></div>`;
+      return;
+    }
+    marcaIgreja();
     if (m.papel === 'admin') $('btAdmin').classList.remove('oculto');
     $('btConta').classList.remove('oculto');
     try { C = await carregarConteudo(); } catch (e) { app.innerHTML = `<p class="erro">${esc(e.message)}</p>`; return; }
@@ -327,6 +335,7 @@
     else if (h === 'revisar') revisarTela();
     else if (h === 'arvore') arvoreTela();
     else if (h === 'diario') diarioTela();
+    else if (h === 'igreja') igrejaTela();
     else if (h === 'explorar') explorar();
     else if (h === 'conta') conta();
     else inicio();
@@ -412,7 +421,7 @@
     })();
     app.innerHTML = `<div class="ini"><div class="b-sem">
       <section class="ola"><div><p>${esc(dataTxt.charAt(0).toUpperCase() + dataTxt.slice(1))}</p><h1>${saud}, ${primeiro}</h1></div>
-        <a class="avatar" href="#conta" aria-label="Minha conta">${esc(primeiro.charAt(0) || '?')}</a></section>
+        <a class="avatar" id="avatarIni" href="#conta" aria-label="Minha conta">${esc(primeiro.charAt(0) || '?')}</a></section>
       <section class="semanal">
         <div class="topo2"><div><p class="rot">SUA SEMANA COM A PALAVRA</p><p class="num">${nDias} de 4 dias</p></div>${IC.chama}</div>
         <div class="dias">${[0, 1, 2, 3].map(i => `<i class="${i < nDias ? 'on' : ''}"></i>`).join('')}</div>
@@ -430,6 +439,7 @@
       <div class="atalhos">
         <a class="atalho" href="#biblia"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg></span><span><b>Bíblia</b><small>Os 66 livros: leia e conheça cada um</small></span></a>
         <a class="atalho" href="#favoritos"><span class="ico">⭐</span><span><b>Meus favoritos</b><small>${[...marcas.values()].filter(m => m.favorito).length} favoritos · ${notasV.size} notas</small></span></a>
+        ${igreja && igreja.nome ? `<a class="atalho" href="#igreja"><span class="ico">⛪</span><span><b>${esc(igreja.nome)}</b><small>A nossa igreja e a nossa história</small></span></a>` : ''}
         <a class="atalho" href="#diario"><span class="ico">📓</span><span><b>Meu diário</b><small>Anotações do culto e pedidos de oração</small></span></a>
         <a class="atalho" href="#arvore"><span class="ico">🌳</span><span><b>Árvore de personagens</b><small>De Adão a Jesus: quem é filho de quem</small></span></a>
         <a class="atalho" href="#revisar"><span class="ico">🧠</span><span><b>Revisar</b><small>Quiz e cartões: onde a Bíblia diz isto?</small></span></a>
@@ -451,7 +461,7 @@
         <div class="grade">${comp.map(t => { const n = t.paginas.filter(s => lidos.has(s)).length;
           return `<a class="card trilha" style="text-decoration:none;color:inherit" href="#t-${t.id}">${t.livros ? `<small class="livrostxt">${esc(t.livros)}</small>` : ''}<h3>${esc(t.titulo)}</h3><p>${esc(t.descricao)}</p>${barra(n, t.paginas.length)}<p class="mut" style="margin:6px 0 0">${n} de ${t.paginas.length} lidas</p></a>`; }).join('')}</div></div>` : ''}
 </div>`;
-    ligarCaps(app); ligarSentir(app);
+    ligarCaps(app); ligarSentir(app); fotoNoAvatar($('avatarIni'));
     app.querySelectorAll('[data-cap-v]').forEach(b => b.onclick = () => { const [cd, c, a, z] = b.dataset.capV.split('.'); BS_BIBLIA.abrir(cd, +c, +a, +z); });
   }
 
@@ -1004,9 +1014,53 @@
     fil();
   }
 
+  // ---------------- igreja: marca no topo, cor, "Nossa igreja" e foto de perfil ----------------
+  function marcaIgreja() {
+    if (!igreja) return;
+    BS.aplicarCorIgreja(igreja.cor);
+    const a = document.querySelector('.topo .marca'); if (!a || !igreja.nome) return;
+    a.innerHTML = `<img class="marca-logo oculto" alt=""><span class="marca-svg">${a.querySelector('svg') ? a.querySelector('svg').outerHTML : ''}</span><span class="marca-nome">${esc(igreja.nome)}</span>`;
+    if (igreja.logo) BS.urlArquivo(igreja.logo).then(u => { if (!u) return; const img = a.querySelector('.marca-logo'); img.onload = () => { img.classList.remove('oculto'); a.querySelector('.marca-svg').classList.add('oculto'); }; img.src = u; });
+  }
+  async function fotoNoAvatar(el) {
+    if (!el || !membro.foto) return; const u = await BS.urlArquivo(membro.foto);
+    if (u && el.isConnected) { el.style.backgroundImage = `url("${u}")`; el.classList.add('com-foto'); el.textContent = ''; }
+  }
+  async function igrejaTela() {
+    if (!igreja) { location.hash = '#inicio'; return; }
+    const paras = String(igreja.historia || '').split(/\n{2,}|\n/).map(t => t.trim()).filter(Boolean);
+    app.innerHTML = `<div class="pg-topo"><a class="voltar" href="#inicio" aria-label="Voltar">${IC.volta}</a><span class="onde">Nossa igreja</span><span style="width:44px"></span></div>
+      <section class="igreja-capa"><div class="igreja-logo" id="igLogo">⛪</div><h1>${esc(igreja.nome)}</h1>${igreja.cidade ? `<p class="mut">${esc(igreja.cidade)}</p>` : ''}</section>
+      ${paras.length ? `<div class="card igreja-hist"><h2 style="margin-top:0">Nossa história</h2>${paras.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : '<p class="mut">A história da igreja ainda não foi escrita.</p>'}`;
+    if (igreja.logo) { const u = await BS.urlArquivo(igreja.logo); const el = $('igLogo'); if (u && el) el.innerHTML = `<img src="${esc(u)}" alt="Logo da ${esc(igreja.nome)}">`; }
+  }
+  function ligarFoto() {
+    const box = $('cFoto'); if (!box) return;
+    const atual = $('cFotoImg'); if (membro.foto) BS.urlArquivo(membro.foto).then(u => { if (u) { atual.style.backgroundImage = `url("${u}")`; atual.textContent = ''; } });
+    $('cFotoArq').onchange = async e => {
+      const f = e.target.files[0]; if (!f) return; const est = $('cFotoEst'); est.textContent = 'Enviando…';
+      try {
+        const blob = await BS.redimensionar(f, 400, 'image/jpeg'), cam = `${membro.igreja_id}/fotos/${uid}.jpg`;
+        await BS.enviarImagem(cam, blob, 'image/jpeg');
+        const { error } = await sb.rpc('salvar_minha_foto', { p_foto: cam }); if (error) throw new Error(error.message);
+        membro.foto = cam; LS.set('bs-membro', { ...LS.get('bs-membro', {}), foto: cam }); est.textContent = 'Foto salva ✓'; conta();
+      } catch (err) { est.textContent = 'Não foi possível enviar: ' + err.message; }
+    };
+    if ($('cFotoTirar')) $('cFotoTirar').onclick = async () => {
+      if (!confirm('Tirar a sua foto de perfil?')) return;
+      const cam = membro.foto; await sb.storage.from('igrejas').remove([cam]).catch(() => {}); BS.esquecerUrl(cam);
+      const { error } = await sb.rpc('salvar_minha_foto', { p_foto: null }); if (error) return alert('Não foi possível tirar: ' + error.message);
+      membro.foto = null; LS.set('bs-membro', { ...LS.get('bs-membro', {}), foto: null }); conta();
+    };
+  }
+
   function conta() {
     app.innerHTML = `<p><a href="#inicio">← Início</a></p><h1>Minha conta</h1>
-      <div class="card"><p><b>${esc(membro.nome)}</b></p>
+      <div class="card" id="cFoto"><div class="foto-linha"><div class="avatar grande" id="cFotoImg">${esc((membro.nome || '?').charAt(0))}</div>
+        <div><p style="margin:0"><b>${esc(membro.nome)}</b></p>${igreja && igreja.nome ? `<p class="mut" style="margin:0"><a href="#igreja">${esc(igreja.nome)}</a></p>` : ''}
+        <div class="linha-acoes" style="margin-top:8px"><label class="btn peq" style="cursor:pointer">📷 ${membro.foto ? 'Trocar foto' : 'Colocar foto'}<input type="file" id="cFotoArq" accept="image/*" hidden></label>${membro.foto ? '<button class="btn peq" id="cFotoTirar">Tirar foto</button>' : ''}</div>
+        <p class="mut" id="cFotoEst" style="margin:4px 0 0;font-size:13px">A foto aparece só para a sua igreja.</p></div></div></div>
+      <div class="card" style="margin-top:14px">
         <label style="display:flex;gap:10px;align-items:center;font-weight:400"><input type="checkbox" id="cLembrar" ${lembrar() ? 'checked' : ''} style="width:22px;height:22px;accent-color:var(--az)"> Manter-me conectado neste aparelho</label>
         <p class="mut">Desmarque se este aparelho for usado por outras pessoas: o acesso termina ao fechar o navegador.</p>
         <p style="margin:14px 0 4px"><b>Tamanho da letra</b></p><div class="linha-acoes"><button class="btn" id="cfMenos">A− Diminuir</button><button class="btn" id="cfMais">A+ Aumentar</button></div>
@@ -1015,6 +1069,7 @@
         <form id="fSenha"><label for="s1">Nova senha (mínimo 6 caracteres)</label><input id="s1" type="password" minlength="6" autocomplete="new-password" required>
         <label for="s2">Repita a nova senha</label><input id="s2" type="password" minlength="6" autocomplete="new-password" required>
         <p class="erro" id="sErro"></p><p class="okmsg" id="sOk"></p><button class="btn pri">Salvar nova senha</button></form></div>`;
+    ligarFoto();
     $('cfMenos').onclick = () => mudarFonte(-1); $('cfMais').onclick = () => mudarFonte(1);
     $('cfTema').querySelectorAll('[data-tema]').forEach(b => b.onclick = () => { BS.mudarTema(b.dataset.tema); $('cfTema').querySelectorAll('[data-tema]').forEach(x => x.classList.toggle('pri', x === b)); });
     $('cLembrar').onchange = async e => {
