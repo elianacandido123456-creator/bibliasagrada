@@ -144,7 +144,7 @@
     }));
     const cfg = Object.fromEntries((config || []).map(c => [c.chave, c.valor]));
     return {
-      trilhas: T, paginas, alias: montarAlias(paginas),
+      trilhas: T, paginas, alias: montarAlias(paginas), planosApp: cfg.planos_app || '',
       plano: { titulo: cfg.plano_titulo || `Plano de estudo de ${semanas.length} semanas`, rodape: cfg.plano_rodape || '',
         semanas: semanas.slice().sort((a, b) => a.n - b.n).map(s => ({ n: s.n, titulo: s.titulo, leitura: s.leitura, perguntas: s.perguntas || [] })) }
     };
@@ -164,7 +164,7 @@
     const doCache = () => { try { const c = JSON.parse(localStorage.getItem('bs-conteudo') || 'null'); return c && c.c; } catch (e) { return null; } };
     if (error) return doCache() || carregarArquivo();
     if (!forcar) {
-      try { const c = JSON.parse(localStorage.getItem('bs-conteudo') || 'null'); if (c && c.v === versao + '|3') return c.c; } catch (e) {}
+      try { const c = JSON.parse(localStorage.getItem('bs-conteudo') || 'null'); if (c && c.v === versao + '|4') return c.c; } catch (e) {}
     }
     const [t, p, s, cfg] = await Promise.all([
       sb.from('conteudo_trilhas').select('*'),
@@ -175,7 +175,7 @@
     if (t.error || p.error) return doCache() || carregarArquivo();
     if (!t.data.length) return carregarArquivo();
     const conteudo = montarConteudo(t.data, p.data, s.data || [], cfg.data || []);
-    try { localStorage.setItem('bs-conteudo', JSON.stringify({ v: versao + '|3', c: conteudo })); } catch (e) {}
+    try { localStorage.setItem('bs-conteudo', JSON.stringify({ v: versao + '|4', c: conteudo })); } catch (e) {}
     return conteudo;
   }
 

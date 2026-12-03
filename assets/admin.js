@@ -85,6 +85,92 @@
     };
   }
 
+  // ---------- planos do app (só o dono da plataforma): ocultar, editar, incluir estudos, criar ----------
+  let appEdit = null;
+  const GRUPO_APP = [['app', 'Criados por você (aparecem como "Planos recomendados")'], ['jornada', 'Jornadas por tema'], ['estudo', 'A Bíblia em ordem'], ['leitura', 'Leitura da Bíblia'], ['trilha', 'Uma trilha por vez']];
+  const ritmoTxtA = d => d === 7 ? '1 semana' : d % 7 === 0 ? (d / 7) + ' semanas' : d + ' dias';
+  async function salvarCfgApp(cfg) {
+    const { error } = await sb.from('conteudo_config').upsert({ chave: 'planos_app', valor: JSON.stringify(cfg) });
+    if (error) { alert('Não foi possível salvar: ' + error.message); return false; }
+    try { C = await carregarConteudo(true); } catch (e) { C.planosApp = JSON.stringify(cfg); }
+    return true;
+  }
+  function telaPlanosApp() {
+    const box = $('planosApp'); if (appEdit) return formPlanoApp(box);
+    const lista = BS_PLANOS.catalogo(C), cfg = BS_PLANOS.config(C);
+    box.innerHTML = `<h1>Planos do app</h1><p class="mut">Valem para todas as igrejas. Oculte o que não quer mostrar, edite título, ritmos e leituras, ou crie planos novos. Os planos de cada igreja continuam na aba "Planos".</p>
+      <p><button class="btn pri" id="paNovo">+ Novo plano do app</button></p>
+      ${GRUPO_APP.map(([g, rot]) => { const its = lista.filter(x => x.grupo === g); return its.length ? `<h3>${esc(rot)}</h3><div class="lista">${its.map(x => `<div class="item" style="cursor:default${x.oculto ? ';opacity:.55' : ''}"><span style="flex:1"><b>${esc(x.titulo)}</b><br><span class="mut">${x.itens.length} leituras · ${x.ritmos.map(ritmoTxtA).join(', ')}</span></span>
+        ${x.oculto ? '<span class="pill pend">oculto</span>' : ''}${x.editado ? '<span class="pill">editado</span>' : ''}
+        <button class="btn peq" data-oc="${esc(x.id)}">${x.oculto ? 'Mostrar' : 'Ocultar'}</button><button class="btn peq" data-ped="${esc(x.id)}">Editar</button></div>`).join('')}</div>` : ''; }).join('')}`;
+    $('paNovo').onclick = () => { appEdit = { id: 'app:' + Date.now().toString(36), titulo: '', desc: '', ritmos: [30], itens: [], novo: true }; formPlanoApp(box); };
+    box.querySelectorAll('[data-oc]').forEach(b => b.onclick = async () => {
+      const id = b.dataset.oc, o = new Set(cfg.ocultos); o.has(id) ? o.delete(id) : o.add(id);
+      if (await salvarCfgApp({ ...cfg, ocultos: [...o] })) { alertaRapido(o.has(id) ? 'Plano oculto ✓' : 'Plano visível ✓'); telaPlanosApp(); }
+    });
+    box.querySelectorAll('[data-ped]').forEach(b => b.onclick = () => { const x = lista.find(y => y.id === b.dataset.ped); appEdit = JSON.parse(JSON.stringify({ id: x.id, titulo: x.titulo, desc: x.desc, ritmos: x.ritmos, itens: x.itens, novo: !!x.novo, editado: !!x.editado })); formPlanoApp(box); });
+  }
+  function formPlanoApp(box) {
+    const P = appEdit;
+    const opcoes = (C.trilhas || []).map(t => `<optgroup label="${esc(t.titulo)}">${t.paginas.map(s => `<option value="${esc(s)}">${esc(C.paginas[s].titulo)}</option>`).join('')}</optgroup>`).join('');
+    box.innerHTML = `<p><button class="btn peq" id="paVoltar">← Planos do app</button></p>
+      <div class="card"><h2 style="margin-top:0">${P.novo && !P.titulo ? 'Novo plano do app' : 'Editar plano do app'}</h2>
+        <label for="paT">Título</label><input id="paT" maxlength="120" value="${esc(P.titulo)}">
+        <label for="paD">Descrição</label><textarea id="paD" maxlength="1000" style="min-height:70px">${esc(P.desc || '')}</textarea>
+        <label for="paR">Ritmos em dias (até 4, separados por vírgula)</label><input id="paR" value="${esc(P.ritmos.join(', '))}" placeholder="Ex.: 7, 14" style="max-width:240px">
+      </div>
+      <div class="card" style="margin-top:12px"><h3 style="margin-top:0">Leituras (${P.itens.length})</h3>
+        <label for="paQ">Adicionar um estudo do app</label>
+        <input id="paQ" placeholder="Digite parte do título para filtrar…" autocomplete="off">
+        <div class="linha-acoes" style="margin-top:6px"><select id="paPag" style="flex:1">${opcoes}</select><button class="btn" id="paAddPag">Adicionar</button></div>
+        <label for="paRef">Adicionar capítulos da Bíblia</label>
+        <div class="linha-acoes"><input id="paRef" placeholder="Ex.: João 3; Salmos 1-10; Rute" style="flex:1"><button class="btn" id="paAddRef">Adicionar</button></div>
+        <div class="estado" id="paRefEst"></div>
+        <div class="lista" style="margin-top:10px">${P.itens.map((it, i) => `<div class="item" style="cursor:default"><span class="dot">${i + 1}</span><span style="flex:1">${esc(nomeIt(it))}</span>
+          <button class="btn peq" data-up="${i}" aria-label="Subir">↑</button><button class="btn peq" data-dn="${i}" aria-label="Descer">↓</button><button class="btn peq" data-rm="${i}" aria-label="Remover">✕</button></div>`).join('')}</div>
+      </div>
+      <div class="linha-acoes" style="margin-top:14px"><button class="btn pri" id="paSalvar">Salvar</button>
+        ${!P.novo && P.editado ? '<button class="btn" id="paPadrao">Voltar ao original</button>' : ''}${P.novo && BS_PLANOS.config(C).novos.some(n => n.id === P.id) ? '<button class="btn" id="paExcluir">Excluir plano</button>' : ''}</div>`;
+    const ler = () => { P.titulo = $('paT').value.trim(); P.desc = $('paD').value.trim(); P.ritmos = $('paR').value.split(/[,;\s]+/).map(Number).filter(n => n >= 1 && n <= 730).slice(0, 4); };
+    const redesenhar = () => { ler(); formPlanoApp(box); };
+    $('paVoltar').onclick = () => { appEdit = null; telaPlanosApp(); };
+    $('paQ').oninput = () => { const q = BS.norm($('paQ').value); $('paPag').querySelectorAll('option').forEach(o => { o.hidden = !!q && !BS.norm(o.textContent).includes(q); }); const v = [...$('paPag').options].find(o => !o.hidden); if (v) $('paPag').value = v.value; };
+    $('paAddPag').onclick = () => { if (!$('paPag').value) return; P.itens.push({ t: 'p', v: $('paPag').value }); redesenhar(); };
+    $('paAddRef').onclick = () => {
+      const r = BS_BIBLIA.capitulos($('paRef').value);
+      const msg = r.erros.length ? 'Não entendi: ' + r.erros.join('; ') + '. Use o nome completo do livro, como "1 Coríntios 13".' : '';
+      if (!r.caps.length) { $('paRefEst').textContent = msg; return; }
+      r.caps.forEach(v => P.itens.push({ t: 'c', v })); redesenhar(); if (msg) $('paRefEst').textContent = msg;
+    };
+    box.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { P.itens.splice(+b.dataset.rm, 1); redesenhar(); });
+    box.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { const i = +b.dataset.up; if (i > 0) [P.itens[i - 1], P.itens[i]] = [P.itens[i], P.itens[i - 1]]; redesenhar(); });
+    box.querySelectorAll('[data-dn]').forEach(b => b.onclick = () => { const i = +b.dataset.dn; if (i < P.itens.length - 1) [P.itens[i + 1], P.itens[i]] = [P.itens[i], P.itens[i + 1]]; redesenhar(); });
+    $('paSalvar').onclick = async () => {
+      ler();
+      if (P.titulo.length < 2) return alert('Dê um título ao plano.');
+      if (!P.itens.length) return alert('Adicione pelo menos uma leitura.');
+      if (!P.ritmos.length) return alert('Informe pelo menos um ritmo, em dias.');
+      const cfg = BS_PLANOS.config(C);
+      if (P.novo) cfg.novos = [...cfg.novos.filter(n => n.id !== P.id), { id: P.id, titulo: P.titulo, desc: P.desc, ritmos: P.ritmos, itens: P.itens }];
+      else {
+        const orig = BS_PLANOS.catalogo({ ...C, planosApp: JSON.stringify({ ...cfg, edits: {} }) }).find(x => x.id === P.id);
+        const mudouItens = !orig || JSON.stringify(orig.itens) !== JSON.stringify(P.itens);
+        cfg.edits = { ...cfg.edits, [P.id]: { titulo: P.titulo, desc: P.desc, ritmos: P.ritmos, ...(mudouItens ? { itens: P.itens } : {}) } };
+      }
+      if (await salvarCfgApp(cfg)) { appEdit = null; alertaRapido('Plano salvo ✓'); telaPlanosApp(); }
+    };
+    if ($('paPadrao')) $('paPadrao').onclick = async () => {
+      if (!confirm('Voltar este plano ao original? Título, ritmos e leituras voltam ao automático.')) return;
+      const cfg = BS_PLANOS.config(C); delete cfg.edits[P.id];
+      if (await salvarCfgApp(cfg)) { appEdit = null; telaPlanosApp(); }
+    };
+    if ($('paExcluir')) $('paExcluir').onclick = async () => {
+      if (!confirm('Excluir este plano do app? Quem estiver seguindo deixará de vê-lo.')) return;
+      const cfg = BS_PLANOS.config(C); cfg.novos = cfg.novos.filter(n => n.id !== P.id); cfg.ocultos = cfg.ocultos.filter(x => x !== P.id);
+      if (await salvarCfgApp(cfg)) { appEdit = null; telaPlanosApp(); }
+    };
+  }
+
   async function init() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) { location.href = 'index.html'; return; }
@@ -116,7 +202,7 @@
     return `<div class="linha-acoes" style="margin-bottom:8px">
       <button class="btn ${aba === 'membros' ? 'pri' : ''}" data-aba="membros">👥 Membros</button>
       <button class="btn ${aba === 'planos' ? 'pri' : ''}" data-aba="planos">📅 Planos</button>
-      ${souSuper ? `<button class="btn ${aba === 'conteudo' ? 'pri' : ''}" data-aba="conteudo">📚 Conteúdo</button>` : ''}</div>`;
+      ${souSuper ? `<button class="btn ${aba === 'planosApp' ? 'pri' : ''}" data-aba="planosApp">📱 Planos do app</button><button class="btn ${aba === 'conteudo' ? 'pri' : ''}" data-aba="conteudo">📚 Conteúdo</button>` : ''}</div>`;
   }
   function ligarAbas() {
     app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; render(); });
@@ -124,6 +210,7 @@
 
   function render() {
     if (aba === 'planos') { app.innerHTML = abas() + '<div id="planosAdm"></div>'; ligarAbas(); telaPlanos(); return; }
+    if (aba === 'planosApp' && souSuper) { app.innerHTML = abas() + '<div id="planosApp"></div>'; ligarAbas(); telaPlanosApp(); return; }
     if (aba === 'conteudo' && souSuper) {
       app.innerHTML = abas() + '<div id="editor"></div>'; ligarAbas();
       window.BS_EDITOR.abrir($('editor'), { esc, abrirModal, fecharModal, alertaRapido });
