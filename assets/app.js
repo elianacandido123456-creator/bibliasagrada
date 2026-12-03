@@ -7,7 +7,16 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   };
   // Fila offline: o que não conseguiu ir para o servidor fica guardado e vai quando a internet voltar
-  const enfileirar = op => { const f = LS.get('bs-fila', []); f.push(op); LS.set('bs-fila', f.slice(-500)); };
+  const enfileirar = op => { const f = LS.get('bs-fila', []); f.push(op); LS.set('bs-fila', f.slice(-500)); avisoFila(); };
+  // Faixa discreta: mostra quantas alterações ainda não foram para a nuvem
+  function avisoFila() {
+    const n = LS.get('bs-fila', []).length; let el = document.getElementById('avisoFila');
+    if (!n) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.id = 'avisoFila'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    el.textContent = `⏳ ${n} ${n === 1 ? 'alteração aguardando' : 'alterações aguardando'} internet` + (navigator.onLine ? ' · tentando enviar…' : '');
+  }
+  window.addEventListener('offline', avisoFila);
+  setInterval(() => { if (navigator.onLine && LS.get('bs-fila', []).length) enviarFila(); }, 60000);
   async function enviarFila() {
     if (!navigator.onLine || !uid || !membro) return;
     const f = LS.get('bs-fila', []); if (!f.length) return;
@@ -18,14 +27,14 @@
         if (op.k === 'prog') r = op.feito ? await sb.from('progresso').upsert({ user_id: uid, igreja_id: membro.igreja_id, tipo: op.tipo, item: op.item, atualizado_em: op.em })
           : await sb.from('progresso').delete().match({ user_id: uid, tipo: op.tipo, item: op.item });
         else if (op.k === 'nota') r = await sb.from('anotacoes').upsert({ user_id: uid, chave: op.chave, texto: op.texto, atualizado_em: op.em });
-        else if (op.k === 'marc') r = (op.favorito || op.cor) ? await sb.from('marcacoes').upsert({ user_id: uid, ref: op.ref, favorito: !!op.favorito, cor: op.cor || null, atualizado_em: op.em })
+        else if (op.k === 'marc') r = temMarca(op) ? await sb.from('marcacoes').upsert(linhaMarca(op.ref, op, op.em))
           : await sb.from('marcacoes').delete().match({ user_id: uid, ref: op.ref });
         else if (op.k === 'plano') r = op.parar ? await sb.from('planos_usuario').delete().eq('user_id', uid)
           : await sb.from('planos_usuario').upsert({ user_id: uid, igreja_id: membro.igreja_id, plano: op.plano, dias: op.dias, inicio: op.inicio, atualizado_em: op.em });
       } catch (e) { r = { error: e }; }
       if (r && r.error) resto.push(op);
     }
-    LS.set('bs-fila', resto);
+    LS.set('bs-fila', resto); avisoFila();
   }
   window.addEventListener('online', () => enviarFila());
   const salvarProgLocal = () => LS.set('bs-prog', [...[...lidos].map(i => ['topico', i]), ...[...capsLidos].map(i => ['cap', i]), ...[...semanasFeitas].map(i => ['semana', i])]);
@@ -156,16 +165,16 @@
     if (rPlano.error) meuPlano = LS.get('bs-meu-plano', null); else { meuPlano = rPlano.data || null; LS.set('bs-meu-plano', meuPlano); }
     if (rPlanos.error) planosIgreja = LS.get('bs-planos', []); else { planosIgreja = rPlanos.data || []; LS.set('bs-planos', planosIgreja); }
     const [rMarc, rNotasV] = await Promise.all([
-      sb.from('marcacoes').select('ref,favorito,cor,atualizado_em'),
+      sb.from('marcacoes').select('*'),
       sb.from('anotacoes').select('chave,texto').like('chave', 'verso:%')
     ]);
     if (rMarc.error) LS.get('bs-marc', []).forEach(m => marcas.set(m.ref, m)); else { (rMarc.data || []).forEach(m => marcas.set(m.ref, m)); LS.set('bs-marc', [...marcas.values()]); }
     if (rNotasV.error) LS.get('bs-notasv', []).forEach(([k, t]) => notasV.set(k, t)); else { (rNotasV.data || []).forEach(n => n.texto && notasV.set(n.chave, n.texto)); LS.set('bs-notasv', [...notasV]); }
-    LS.get('bs-fila', []).forEach(o => { if (o.k === 'marc') { if (o.favorito || o.cor) marcas.set(o.ref, { ref: o.ref, favorito: !!o.favorito, cor: o.cor || null, atualizado_em: o.em }); else marcas.delete(o.ref); }
+    LS.get('bs-fila', []).forEach(o => { if (o.k === 'marc') { if (temMarca(o)) marcas.set(o.ref, { ref: o.ref, favorito: !!o.favorito, cor: o.cor || null, etiqueta: o.etiqueta || null, atualizado_em: o.em }); else marcas.delete(o.ref); }
       if (o.k === 'nota' && o.chave.startsWith('verso:')) { if (o.texto) notasV.set(o.chave, o.texto); else notasV.delete(o.chave); } });
     const filaPlano = LS.get('bs-fila', []).filter(o => o.k === 'plano').pop();
     if (filaPlano) meuPlano = filaPlano.parar ? null : { plano: filaPlano.plano, dias: filaPlano.dias, inicio: filaPlano.inicio };
-    enviarFila();
+    avisoFila(); enviarFila();
     if (window.BS_BIBLIA) {
       BS_BIBLIA.estaLido = k => capsLidos.has(k);
       BS_BIBLIA.marca = ref => marcas.get(ref) || null;
@@ -263,6 +272,30 @@
     let vazio = raiz.querySelector('.busca-vazia'); const nada = q && !raiz.querySelector(itens + ':not([hidden])');
     if (nada && !vazio) { vazio = document.createElement('p'); vazio.className = 'mut busca-vazia'; vazio.textContent = 'Nada encontrado.'; raiz.appendChild(vazio); } else if (!nada && vazio) vazio.remove();
   }
+  // Pergunta do dia: uma das perguntas publicadas, a mesma o dia inteiro, mudando a cada dia
+  function perguntaDoDia() {
+    const ps = Object.keys(C.paginas).filter(sl => C.paginas[sl].tipo === 'pergunta').sort(); if (!ps.length) return '';
+    const d = new Date(), dia = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
+    const sl = ps[(dia * 7) % ps.length], p = C.paginas[sl];
+    let curta = ((p.md.match(/\*\*Resposta curta:\*\*\s*(.*)/) || [])[1] || '').replace(/\*\*/g, '').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a);
+    curta = curta.charAt(0).toUpperCase() + curta.slice(1);
+    if (curta.length > 230) curta = curta.slice(0, curta.lastIndexOf(' ', 225)) + '…';
+    return `<div class="b-perg"><div class="secao-t"><h2>❓ Pergunta do dia</h2></div>
+      <a class="perg-dia" href="#p-${sl}"><b>${esc(p.titulo)}</b>${curta ? `<span>${esc(curta)}</span>` : ''}<small>Ler a resposta completa ${IC.seta}</small></a></div>`;
+  }
+  // Abreviações na busca: "Rm 8:28", "sl 23", "1Co 13" → nome completo do livro
+  const ABREV = { gn: 'Gênesis', ex: 'Êxodo', 'êx': 'Êxodo', lv: 'Levítico', nm: 'Números', dt: 'Deuteronômio', js: 'Josué', jz: 'Juízes', rt: 'Rute',
+    '1sm': '1 Samuel', '2sm': '2 Samuel', '1rs': '1 Reis', '2rs': '2 Reis', '1cr': '1 Crônicas', '2cr': '2 Crônicas', ed: 'Esdras', esd: 'Esdras', ne: 'Neemias', et: 'Ester',
+    'jó': 'Jó', job: 'Jó', sl: 'Salmos', pv: 'Provérbios', ec: 'Eclesiastes', ct: 'Cantares', is: 'Isaías', jr: 'Jeremias', lm: 'Lamentações', ez: 'Ezequiel', dn: 'Daniel',
+    os: 'Oseias', jl: 'Joel', am: 'Amós', ob: 'Obadias', jn: 'Jonas', mq: 'Miqueias', na: 'Naum', hc: 'Habacuque', sf: 'Sofonias', ag: 'Ageu', zc: 'Zacarias', ml: 'Malaquias',
+    mt: 'Mateus', mc: 'Marcos', lc: 'Lucas', jo: 'João', at: 'Atos', rm: 'Romanos', '1co': '1 Coríntios', '2co': '2 Coríntios', gl: 'Gálatas', ef: 'Efésios', fp: 'Filipenses',
+    cl: 'Colossenses', '1ts': '1 Tessalonicenses', '2ts': '2 Tessalonicenses', '1tm': '1 Timóteo', '2tm': '2 Timóteo', tt: 'Tito', fm: 'Filemom', hb: 'Hebreus', tg: 'Tiago',
+    '1pe': '1 Pedro', '2pe': '2 Pedro', '1jo': '1 João', '2jo': '2 João', '3jo': '3 João', jd: 'Judas', ap: 'Apocalipse' };
+  function expandirAbrev(q) {
+    const m = String(q).trim().match(/^([123]?)\s*([A-Za-zÀ-ú]{1,4})\.?\s*(\d.*)$/); if (!m) return q;
+    const k = (m[1] + m[2]).toLowerCase(), nome = ABREV[k] || ABREV[semAcento(k)];
+    return nome ? nome + ' ' + m[3].replace(/\s+/g, '') : q;
+  }
   let rotaAnterior = '';
   function rota() {
     const h = decodeURIComponent(location.hash.slice(1)) || 'inicio';
@@ -301,18 +334,20 @@
     return true;
   }
 
+  const temMarca = m => !!(m.favorito || m.cor || m.etiqueta);
+  const linhaMarca = (ref, m, em) => { const l = { user_id: uid, ref, favorito: !!m.favorito, cor: m.cor || null, atualizado_em: em }; if (m.etiqueta) l.etiqueta = m.etiqueta; return l; };
   // Favoritos e cores: o que não for para a nuvem agora vai pela fila
   async function salvarMarca(ref, patch) {
     const atual = marcas.get(ref) || { ref, favorito: false, cor: null };
     const novo = { ...atual, ...patch, ref, atualizado_em: new Date().toISOString() };
-    if (novo.favorito || novo.cor) marcas.set(ref, novo); else marcas.delete(ref);
+    if (temMarca(novo)) marcas.set(ref, novo); else marcas.delete(ref);
     LS.set('bs-marc', [...marcas.values()]);
     let r;
     try {
-      r = (novo.favorito || novo.cor) ? await sb.from('marcacoes').upsert({ user_id: uid, ref, favorito: !!novo.favorito, cor: novo.cor || null, atualizado_em: novo.atualizado_em })
+      r = temMarca(novo) ? await sb.from('marcacoes').upsert(linhaMarca(ref, novo, novo.atualizado_em))
         : await sb.from('marcacoes').delete().match({ user_id: uid, ref });
     } catch (e) { r = { error: e }; }
-    if (r.error) enfileirar({ k: 'marc', ref, favorito: !!novo.favorito, cor: novo.cor || null, em: novo.atualizado_em });
+    if (r.error) enfileirar({ k: 'marc', ref, favorito: !!novo.favorito, cor: novo.cor || null, etiqueta: novo.etiqueta || null, em: novo.atualizado_em });
   }
   async function salvarNotaVerso(chave, texto) {
     if (texto) notasV.set(chave, texto); else notasV.delete(chave);
@@ -368,6 +403,7 @@
       <div class="b-lado"><div class="b-plano"><div class="secao-t"><h2>${st ? 'Hoje no seu plano' : 'Plano de leitura'}</h2><a href="#plano">${st ? 'Ver plano' : 'Escolher'}</a></div>
       ${st ? `<div class="caminho" id="hojePlano">${st.pend.length ? st.hoje.slice(0, 3).map(linhaItem).join('') : '<p class="mut">Plano concluído! 🎉 Escolha o próximo.</p>'}</div><p class="mut" style="margin:8px 0 0">${esc(st.pl.titulo)} · dia ${st.dia} de ${st.D}${st.atrasados > st.porDia ? ` · ${st.atrasados} atrasadas` : ''}</p>`
         : `<a class="atalho" href="#plano"><span class="ico">${IC.cal}</span><span><b>Escolha um plano de leitura</b><small>A Bíblia em ordem, a Bíblia inteira, o Novo Testamento e mais</small></span></a>`}</div>
+      ${perguntaDoDia()}
       <div class="b-mais"><div class="secao-t"><h2>Mais</h2></div>
       <div class="atalhos">
         <a class="atalho" href="#biblia"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg></span><span><b>Bíblia</b><small>Os 66 livros: leia e conheça cada um</small></span></a>
@@ -626,7 +662,7 @@
     // filtra os livros pelo nome e mostra atalhos de referência / busca por palavra
     const filtrar = () => {
       const q = semAcento(buscaBib).trim(), el = $('bibLivros'), res = $('bibRes'); if (!el || !res) return;
-      const ref = q ? (B.linkar(esc(buscaBib)).match(/data-r="([^"]+)"/) || [])[1] : null;
+      const ref = q ? (B.linkar(esc(expandirAbrev(buscaBib))).match(/data-r="([^"]+)"/) || [])[1] : null;
       const soNome = q && !ref;
       el.querySelectorAll('.livro').forEach(b => { b.hidden = soNome && !b.dataset.nome.includes(q); });
       el.querySelectorAll('.grupo').forEach(g => { g.hidden = soNome && !g.querySelector('.livro:not([hidden])'); });
@@ -671,11 +707,15 @@
     const B = window.BS_BIBLIA;
     const ordemLivro = cod => (B.INFO[cod] || { i: 99 }).i;
     const chaveOrd = r => { const [cod, c, v] = r.split('.'); return ordemLivro(cod) * 1e6 + (+c) * 1e3 + (+v); };
-    const versos = [...marcas.values()].filter(m => m.ref.startsWith('v:') && (abaFav === 'cores' ? m.cor && (!corFav || m.cor === corFav) : m.favorito)).map(m => m.ref.slice(2));
+    const ETQ = B.ETIQ || {}, ordemEtq = Object.keys(ETQ);
+    const versos = [...marcas.values()].filter(m => m.ref.startsWith('v:') && (abaFav === 'cores' ? m.cor && (!corFav || m.cor === corFav) : abaFav === 'caderno' ? m.etiqueta : m.favorito)).map(m => m.ref.slice(2));
     const notas = [...notasV.keys()].map(k => k.slice(6));
     const estudos = [...marcas.values()].filter(m => m.ref.startsWith('p:') && m.favorito && C.paginas[m.ref.slice(2)]).map(m => m.ref.slice(2));
-    const abas = [['versos', '⭐ Versículos'], ['cores', '🖍️ Marcados'], ['notas', '📝 Notas'], ['estudos', '📖 Estudos']];
-    const refs = (abaFav === 'notas' ? notas : versos).sort((a, b) => chaveOrd(a) - chaveOrd(b));
+    const abas = [['versos', '⭐ Versículos'], ['caderno', '🏷️ Caderno'], ['cores', '🖍️ Marcados'], ['notas', '📝 Notas'], ['estudos', '📖 Estudos']];
+    const etqDe = r => (marcas.get('v:' + r) || {}).etiqueta;
+    const refs = (abaFav === 'notas' ? notas : versos).sort((a, b) => abaFav === 'caderno' ? (ordemEtq.indexOf(etqDe(a)) - ordemEtq.indexOf(etqDe(b))) || (chaveOrd(a) - chaveOrd(b)) : chaveOrd(a) - chaveOrd(b));
+    let etqAtual = null;
+    const cab = r => { if (abaFav !== 'caderno' || etqDe(r) === etqAtual) return ''; etqAtual = etqDe(r); return `<h2 class="cad-tit">${esc(ETQ[etqAtual] || '')}</h2>`; };
     app.innerHTML = `<h1 class="tit-tela">Meus favoritos</h1>
       <p class="mut" style="margin-top:-8px">Só você vê seus favoritos, marcações e notas. Na Bíblia, toque num versículo para marcar.</p>
       <div class="abas">${abas.map(([k, t]) => `<button type="button" class="aba${abaFav === k ? ' on' : ''}" data-aba="${k}">${t}</button>`).join('')}</div>
@@ -683,7 +723,7 @@
       <div class="busca"><input id="qFav" type="search" placeholder="Buscar nos favoritos e nas notas" autocomplete="off"></div>
       <div id="favLista" class="fav-lista">${abaFav === 'estudos'
         ? (estudos.length ? estudos.map(sl => `<a class="item" href="#p-${sl}"><span class="dot">★</span><span>${esc(C.paginas[sl].titulo)}</span></a>`).join('') : '<p class="mut">Nenhum estudo favorito. Toque em ☆ Favoritar no topo de um estudo.</p>')
-        : (refs.length ? refs.map(r => `<div class="fav-v" data-r="${r}"><p class="mut">Carregando…</p></div>`).join('') : `<p class="mut">${abaFav === 'notas' ? 'Nenhuma nota ainda.' : 'Nada por aqui ainda.'} Abra a Bíblia, toque num versículo e use a barra que aparece.</p>`)}</div>`;
+        : (refs.length ? refs.map(r => cab(r) + `<div class="fav-v" data-r="${r}"><p class="mut">Carregando…</p></div>`).join('') : `<p class="mut">${abaFav === 'notas' ? 'Nenhuma nota ainda.' : abaFav === 'caderno' ? 'Seu caderno de descobertas está vazio. Na Bíblia, toque num versículo e escolha uma etiqueta: Promessa, Caráter de Deus, Para praticar ou Dúvida.' : 'Nada por aqui ainda.'} Abra a Bíblia, toque num versículo e use a barra que aparece.</p>`)}</div>`;
     app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { abaFav = b.dataset.aba; favoritosTela(); });
     app.querySelectorAll('[data-corf]').forEach(b => b.onclick = () => { corFav = b.dataset.corf; favoritosTela(); });
     const fil = () => $('qFav') && filtroLista($('qFav'), $('favLista'), '.fav-v, .item');

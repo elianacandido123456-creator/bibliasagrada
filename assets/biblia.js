@@ -58,6 +58,7 @@
 
   // Marcações: tocar no versículo seleciona; a barra permite cor, favorito, nota, copiar e compartilhar.
   const CORES = ['amarelo', 'verde', 'azul', 'rosa'];
+  const ETIQ = { promessa: '🤝 Promessa', carater: '👑 Caráter de Deus', praticar: '✅ Para praticar', duvida: '❓ Dúvida' };
   const limpo = t => String(t || '').replace(/[{}]/g, '');
   function rotulo(cod, c, ns) {
     ns = [...ns].sort((x, y) => x - y); const partes = []; let i = 0;
@@ -79,6 +80,7 @@
       const m = M.marca(ref(n)) || {}, nota = M.getNota(chaveNota(n));
       CORES.forEach(k => p.classList.toggle('m-' + k, m.cor === k));
       p.classList.toggle('fav', !!m.favorito); p.classList.toggle('sel', sel.has(n));
+      let et = p.querySelector('.vs-etq'); if (m.etiqueta) { if (!et) { et = document.createElement('span'); et.className = 'vs-etq'; p.querySelector('sup').after(et); } et.textContent = ETIQ[m.etiqueta].split(' ')[0]; et.title = ETIQ[m.etiqueta]; } else if (et) et.remove();
       let s = p.querySelector('.vs-nota'); if (nota) { if (!s) { s = document.createElement('span'); s.className = 'vs-nota'; p.appendChild(s); } s.textContent = '📝 ' + nota; } else if (s) s.remove();
     };
     vs.forEach((_, i) => pintar(i + 1));
@@ -95,6 +97,7 @@
       }
       barra.innerHTML = `<div class="vb-topo"><b>${esc(rotulo(cod, c, ns))}</b><span class="vb-msg"></span><button type="button" class="vb-x" data-acao="limpar" aria-label="Limpar seleção">✕</button></div>
         <div class="vb-acoes"><span class="vb-cores">${CORES.map(k => `<button type="button" class="cor c-${k}" data-cor="${k}" aria-label="Marcar de ${k}"></button>`).join('')}<button type="button" class="cor c-nenhuma" data-cor="" aria-label="Tirar a cor">✕</button></span>
+        <div class="vb-etq">${Object.entries(ETIQ).map(([k, t]) => `<button type="button" class="etq${ns.every(n => (M.marca(ref(n)) || {}).etiqueta === k) ? ' on' : ''}" data-etq="${k}">${t}</button>`).join('')}</div>
         <button type="button" class="btn peq" data-acao="fav">${todosFav ? '★ Favorito' : '☆ Favoritar'}</button>
         <button type="button" class="btn peq" data-acao="nota">✍️ Nota</button>
         <button type="button" class="btn peq" data-acao="copiar">📋 Copiar</button>
@@ -110,6 +113,7 @@
     barra.addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b) return;
       const ns = [...sel], ac = b.dataset.acao;
+      if (b.dataset.etq) { const k = b.dataset.etq, todos = ns.every(n => (M.marca(ref(n)) || {}).etiqueta === k); await M.aoMarcar(ns.map(ref), { etiqueta: todos ? null : k }); sel.clear(); ns.forEach(pintar); desenhar(); aviso(todos ? 'Etiqueta retirada' : 'Guardado no caderno ✓'); return; }
       if (b.dataset.cor !== undefined) { await M.aoMarcar(ns.map(ref), { cor: b.dataset.cor || null }); sel.clear(); ns.forEach(pintar); desenhar(); return; }
       if (ac === 'limpar') { sel.clear(); ns.forEach(pintar); desenhar(); }
       else if (ac === 'fav') { const todos = ns.every(n => (M.marca(ref(n)) || {}).favorito); await M.aoMarcar(ns.map(ref), { favorito: !todos }); ns.forEach(pintar); desenhar(); aviso(todos ? 'Tirado dos favoritos' : 'Salvo nos favoritos ✓'); }
@@ -183,6 +187,11 @@
       if (n) { const d = +n.dataset.nav, nc = c + d; if (nc >= 1 && nc <= inf.k) abrir(cod, nc); else { const o = LIVROS[inf.i + d]; if (o) abrir(o[0], d > 0 ? 1 : o[2]); } }
     });
     const caixa = card.querySelector('.leitor-texto');
+    // deslizar o dedo para o lado troca de capítulo
+    let tx = 0, ty = 0;
+    caixa.addEventListener('touchstart', e => { const t = e.changedTouches[0]; tx = t.clientX; ty = t.clientY; }, { passive: true });
+    caixa.addEventListener('touchend', e => { const t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
+      if (Math.abs(dx) > 80 && Math.abs(dy) < 50 && !(window.getSelection && String(window.getSelection()).length)) { const b = card.querySelector(`[data-nav="${dx < 0 ? 1 : -1}"]`); if (b) b.click(); } }, { passive: true });
     try {
       const L = await livro(cod);
       if (minha !== vez) return;
@@ -224,5 +233,5 @@
     return { caps: out, erros };
   }
   const nomeCap = k => { const [c, n] = k.split('.'); return (INFO[c] ? INFO[c].n : c) + ' ' + n; };
-  window.BS_BIBLIA = { linkar, abrir, LIVROS, INFO, capitulos, nomeCap, versos: (cod, c) => livro(cod).then(L => L.c[c - 1] || []), carregar: cod => livro(cod), inicio: () => { secao = null; }, cabecalho };
+  window.BS_BIBLIA = { ETIQ, linkar, abrir, LIVROS, INFO, capitulos, nomeCap, versos: (cod, c) => livro(cod).then(L => L.c[c - 1] || []), carregar: cod => livro(cod), inicio: () => { secao = null; }, cabecalho };
 })();

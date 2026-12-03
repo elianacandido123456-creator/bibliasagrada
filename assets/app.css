@@ -446,3 +446,23 @@ main[data-tela=biblia] .busca,main[data-tela=favoritos] .busca,main[data-tela=tr
 .nm-tipo{font-size:11px!important;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--az);margin-bottom:2px!important}
 .nm-tit{font:700 17px Fraunces,Georgia,serif}
 .nm-ref{font-size:14px;color:var(--mut)}
+/* pergunta do dia */
+.b-perg{order:2}
+.perg-dia{display:flex;flex-direction:column;gap:6px;background:linear-gradient(135deg,#F2F6FD,#FFFFFF);border:1px solid #D9E5F7;border-radius:18px;padding:16px 18px;text-decoration:none;color:var(--ink)}
+.perg-dia b{font:700 18px/1.3 Fraunces,Georgia,serif}
+.perg-dia span{font-size:14.5px;line-height:1.5;color:var(--mut)}
+.perg-dia small{display:inline-flex;align-items:center;gap:6px;font-weight:700;color:var(--az);font-size:14px}
+.perg-dia small svg{width:16px;height:16px}
+@media(min-width:1100px){.b-perg{background:#fff;border:1px solid var(--lin);border-radius:20px;padding:4px 18px 18px}.b-perg .secao-t{margin-top:16px}.b-perg .perg-dia{border:0;padding:0;background:none}}
+/* etiquetas / caderno */
+.vb-etq{display:flex;flex-wrap:wrap;gap:6px;width:100%}
+.etq{border:1px solid var(--lin);background:#fff;border-radius:999px;padding:6px 11px;font:600 13px Inter,system-ui,sans-serif;cursor:pointer;color:var(--mut)}
+.etq.on{background:var(--azc);border-color:var(--az);color:var(--az)}
+.vs-etq{font-size:13px;margin:0 3px 0 2px;vertical-align:2px}
+.cad-tit{grid-column:1/-1;font-size:18px;margin:14px 0 2px}
+.fav-lista .cad-tit:first-child{margin-top:0}
+/* pendências offline e destaque do versículo */
+#avisoFila{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));z-index:70;background:#FFF4DC;border:1px solid #F2C46B;color:#8A5200;font:600 13px Inter,system-ui,sans-serif;padding:7px 14px;border-radius:999px;box-shadow:0 6px 18px rgba(15,27,45,.12);white-space:nowrap}
+@media(min-width:900px){#avisoFila{bottom:20px}}
+@keyframes pulsoVs{0%{box-shadow:0 0 0 0 rgba(232,163,61,.55)}70%{box-shadow:0 0 0 10px rgba(232,163,61,0)}100%{box-shadow:0 0 0 0 rgba(232,163,61,0)}}
+.leitor-texto .vs.on{border-left:3px solid var(--ouro);animation:pulsoVs 1.2s ease-out 1}
