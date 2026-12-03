@@ -96,17 +96,22 @@
   const caixaLembrar = () => `<label style="display:flex;gap:10px;align-items:center;font-weight:400;margin:14px 0 4px"><input type="checkbox" id="lembrar" ${lembrar() ? 'checked' : ''} style="width:22px;height:22px;accent-color:var(--az)"> Manter-me conectado neste aparelho</label>`;
 
   // Linha do tempo: [rótulo, título EXATO da página]. Só vira link se a página com esse título existir.
-  const LINHA_TEMPO = [
-    ['Criação', 'A Criação'], ['A queda', 'Adão e Eva'], ['Dilúvio', 'Noé'], ['Babel', 'A Torre de Babel'],
-    ['Abraão', 'Abraão'], ['Isaque', 'Isaque e Rebeca'], ['Jacó', 'Jacó'], ['José', 'José'],
-    ['Êxodo', 'Moisés'], ['Conquista', 'Josué'], ['Juízes', 'Juízes'], ['1º rei', 'Saul'], ['Davi', 'Davi'],
-    ['Salomão', 'Salomão'], ['Reino dividido', 'O reino dividido'], ['Queda de Israel', 'Samaria'],
-    ['Exílio', 'Babilônia'], ['Retorno', 'A volta do exílio'], ['400 anos', 'Malaquias'],
-    ['Jesus nasce', '#j-o-nascimento-e-a-infancia-de-jesus'], ['A cruz', '#j-prisao-julgamentos-e-crucificacao'],
-    ['Ressurreição', '#j-a-ressurreicao-e-a-ascensao'], ['A Igreja', '#j-pentecostes-e-o-nascimento-da-igreja'],
-    ['Estêvão', 'Estêvão'], ['Paulo', 'Paulo'], ['Aos gentios', 'Cornélio'], ['Roma', 'Roma'],
-    ['A volta', '#j-a-volta-de-jesus', 1], ['Tudo novo', 'O Novo Céu e a Nova Terra', 1]
+  // Linha do tempo agrupada em eras (ordem dos fatos). [rótulo, alvo, promessa?]
+  const ERAS = [
+    ['Criação e queda', [['Criação', 'A Criação'], ['A queda', 'Adão e Eva'], ['Dilúvio', 'Noé'], ['Babel', 'A Torre de Babel']]],
+    ['Patriarcas', [['Abraão', 'Abraão'], ['Isaque', 'Isaque e Rebeca'], ['Jacó', 'Jacó'], ['José', 'José']]],
+    ['Êxodo e Lei', [['Êxodo', 'Moisés']]],
+    ['Conquista e Juízes', [['Conquista', 'Josué'], ['Juízes', 'Juízes']]],
+    ['Reino unido', [['1º rei', 'Saul'], ['Davi', 'Davi'], ['Salomão', 'Salomão']]],
+    ['Reino dividido', [['Reino dividido', 'O reino dividido'], ['Queda de Israel', 'Samaria']]],
+    ['Exílio', [['Exílio', 'Babilônia']]],
+    ['Retorno', [['Retorno', 'A volta do exílio'], ['Malaquias', 'Malaquias']]],
+    ['Entre os Testamentos', [['400 anos', 'Os 400 anos entre Malaquias e Mateus']]],
+    ['Jesus', [['Jesus nasce', '#j-o-nascimento-e-a-infancia-de-jesus'], ['A cruz', '#j-prisao-julgamentos-e-crucificacao'], ['Ressurreição', '#j-a-ressurreicao-e-a-ascensao']]],
+    ['Igreja', [['A Igreja', '#j-pentecostes-e-o-nascimento-da-igreja'], ['Estêvão', 'Estêvão'], ['Paulo', 'Paulo'], ['Aos gentios', 'Cornélio'], ['Roma', 'Roma']]],
+    ['Promessas futuras', [['A volta', '#j-a-volta-de-jesus', 1], ['Tudo novo', 'O Novo Céu e a Nova Terra', 1]]]
   ];
+  const LINHA_TEMPO = ERAS.flatMap(([, its]) => its);
   // "#slug" = página pelo endereço; senão, pelo título exato (sem acento/maiúscula), nunca por apelido.
   function slugDoTempo(alvo) {
     if (alvo.startsWith('#')) return C.paginas[alvo.slice(1)] ? alvo.slice(1) : null;
@@ -411,8 +416,8 @@
         <a class="atalho" href="#explorar"><span class="ico">${IC.lupa}</span><span><b>Explorar</b><small>Pessoas, temas e lugares ligados entre si</small></span></a>
       </div></div></div>
       <div class="b-tempo"><div class="secao-t"><h2>Linha do tempo da Bíblia</h2></div>
-      <div class="tempo">${LINHA_TEMPO.map(([t, alvo, prom], i) => { const s = slugDoTempo(alvo), pr = prom ? '<small class="prom">promessa</small>' : '';
-        return s ? `<a href="#p-${s}" class="${i === tempoAtual ? 'atual' : ''}${prom ? ' promessa' : ''}"><em>${i + 1}</em>${esc(t)}${pr}</a>` : `<span><em>${i + 1}</em>${esc(t)}<small>em breve</small></span>`; }).join('')}</div></div>
+      <div class="tempo">${(() => { let i = -1; return ERAS.map(([era, its]) => `<div class="era"><p class="era-t">${esc(era)}</p><div class="era-i">${its.map(([t, alvo, prom]) => { i++; const s = slugDoTempo(alvo), pr = prom ? '<small class="prom">promessa</small>' : '';
+        return s ? `<a href="#p-${s}" class="${i === tempoAtual ? 'atual' : ''}${prom ? ' promessa' : ''}"><em>${i + 1}</em>${esc(t)}${pr}</a>` : `<span><em>${i + 1}</em>${esc(t)}<small>em breve</small></span>`; }).join('')}</div></div>`).join(''); })()}</div></div>
       <div class="b-cam"><div class="secao-t"><h2>Seu caminho</h2></div>
       <p class="mut" style="margin:-4px 0 12px">Para aprender em ordem, siga os passos. Você pode abrir qualquer estudo quando quiser.</p>
       <div class="caminho" id="caminho">${cam.map((t, i) => {

@@ -472,3 +472,11 @@ main[data-tela=biblia] .busca,main[data-tela=favoritos] .busca,main[data-tela=tr
 details.leitor-cit summary{list-style:none}details.leitor-cit summary::-webkit-details-marker{display:none}
 details.leitor-cit summary::after{content:" ▾"}details.leitor-cit[open] summary::after{content:" ▴"}
 .leitor-cit ul{margin:4px 0 0;padding-left:18px}.leitor-cit li{margin:5px 0}
+
+/* linha do tempo em eras */
+.tempo{align-items:stretch}
+.tempo .era{flex:none;display:flex;flex-direction:column;gap:6px;scroll-snap-align:start;padding-left:10px;border-left:2px solid var(--lin)}
+.tempo .era:first-child{padding-left:0;border-left:0}
+.tempo .era-t{margin:0;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);white-space:nowrap}
+.tempo .era-i{display:flex;gap:8px;flex:1}
+.tempo .era-i a,.tempo .era-i span{scroll-snap-align:none}
