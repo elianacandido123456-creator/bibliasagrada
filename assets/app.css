@@ -480,3 +480,8 @@ details.leitor-cit summary::after{content:" ▾"}details.leitor-cit[open] summar
 .tempo .era-t{margin:0;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);white-space:nowrap}
 .tempo .era-i{display:flex;gap:8px;flex:1}
 .tempo .era-i a,.tempo .era-i span{scroll-snap-align:none}
+
+/* jornadas */
+.jor-lista{margin-top:6px;font-size:14px}
+.jor-lista summary{cursor:pointer;color:var(--az);font-weight:600}
+.jor-lista ol{margin:6px 0 0;padding-left:20px;color:var(--mut)}

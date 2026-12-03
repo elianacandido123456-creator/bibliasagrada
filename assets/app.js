@@ -531,7 +531,30 @@
   const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return diaLocal(d); };
   const dataBR = iso => new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
   const feitoItem = it => it.t === 'p' ? lidos.has(it.v) : capsLidos.has(it.v);
-  const ritmoTxt = d => d % 30 === 0 && d >= 60 ? (d / 30) + ' meses' : d === 30 || d === 31 ? '1 mês' : d % 7 === 0 ? (d / 7) + ' semanas' : d + ' dias';
+  const ritmoTxt = d => d % 30 === 0 && d >= 60 ? (d / 30) + ' meses' : d === 30 || d === 31 ? '1 mês' : d === 7 ? '1 semana' : d % 7 === 0 ? (d / 7) + ' semanas' : d + ' dias';
+
+  // Jornadas temáticas: juntam estudos que já existem e capítulos da Bíblia, na ordem do assunto.
+  // Item: 'GEN.1' = capítulo; texto = título da página (ou apelido). Itens que não existem são ignorados.
+  const JORNADAS = [
+    ['conhecendo-o-espirito-santo', 'Conhecendo o Espírito Santo', 'Quem Ele é, a promessa de Jesus, Pentecostes, o fruto e os dons.',
+      ['GEN.1', 'Quem é o Espírito Santo, uma força ou uma pessoa?', 'JHN.14', 'JHN.16', 'Como buscar o Espírito Santo', 'ACT.2', 'O Espírito Santo habita em mim?', 'ROM.8', 'GAL.5', 'O fruto do Espírito', '1CO.12', 'Os dons espirituais']],
+    ['o-caminho-da-salvacao', 'O caminho da salvação', 'O pecado, a cruz, a graça e a fé: como a Bíblia explica a salvação.',
+      ['GEN.3', 'ISA.53', 'JHN.3', 'Por que Ele teve que morrer e se entregar por nós', 'ROM.3', 'ROM.5', 'O que é justificação pela fé?', 'EPH.2', 'A graça imerecida e a segurança da salvação', 'A salvação é pela fé, pelas obras ou pela graça?', 'Quem serão salvos']],
+    ['vencendo-o-pecado', 'Vencendo o pecado', 'Tentação, arrependimento, perdão e uma vida nova.',
+      ['GEN.3', 'GEN.4', 'O pecado: o que é, o que causa e como Jesus nos liberta', 'PSA.51', 'Qual a diferença entre pecado, culpa, arrependimento e perdão?', 'MAT.4', 'A tentação no deserto', 'ROM.6', 'ROM.7', 'Separação e santificação', '1JN.1']],
+    ['aprendendo-a-orar', 'Aprendendo a orar', 'O que Jesus ensinou e como oraram Ana, Davi, Elias, Neemias e Daniel.',
+      ['Oração', 'MAT.6', 'Como orar segundo a Bíblia e o que significa o Pai Nosso?', '1SA.1', 'PSA.23', '1KI.18', 'NEH.1', 'DAN.6', 'LUK.11', 'LUK.18', 'JHN.17', 'PHP.4', 'Como funciona o jejum na Bíblia e o que é o Jejum de Daniel?']],
+    ['quem-e-jesus', 'Quem é Jesus', 'O que a Bíblia diz que Ele é: o Messias prometido, Deus que se fez homem, o Senhor que volta.',
+      ['As promessas do Messias, época por época', 'ISA.9', 'JHN.1', 'Por que Jesus é Deus', 'Para que Ele veio', 'PHP.2', 'COL.1', 'Quem dizem que eu sou? A transfiguração e o caminho para Jerusalém', 'HEB.1', 'REV.1', 'Quem eu sou em Cristo']],
+    ['fe-em-tempos-dificeis', 'Fé em tempos difíceis', 'Abraão, José, Jó, Davi, Elias, Habacuque e Paulo: confiar em Deus quando a vida dói.',
+      ['Fé em tempos difíceis', 'GEN.22', 'JOB.1', 'JOB.42', 'Por que o justo sofre, como no livro de Jó?', 'PSA.13', '1KI.19', 'HAB.3', 'DAN.3', '2CO.12', 'ROM.8', 'Fé', 'Os Heróis da Fé']]
+  ];
+  function itemJornada(x) {
+    const B = window.BS_BIBLIA, cap = /^([1-3]?[A-Z]{2,3})\.(\d+)$/.exec(x);
+    if (cap) return B.INFO[cap[1]] ? { t: 'c', v: x } : null;
+    const n = norm(x), sl = Object.keys(C.paginas).find(k => norm(C.paginas[k].titulo) === n) || C.alias[n];
+    return sl && C.paginas[sl] && C.paginas[sl].publicado !== false ? { t: 'p', v: sl } : null;
+  }
 
   function catalogo() {
     const B = window.BS_BIBLIA, pub = s => C.paginas[s] && C.paginas[s].publicado !== false;
@@ -543,6 +566,8 @@
     const lista = [];
     planosIgreja.forEach(p => lista.push({ id: 'igreja:' + p.id, grupo: 'igreja', titulo: p.titulo, desc: p.descricao,
       itens: (p.itens || []).filter(it => it.t === 'c' ? B.INFO[String(it.v).split('.')[0]] : pub(it.v)), ritmos: [p.dias] }));
+    JORNADAS.forEach(([id, titulo, desc, its]) => { const itens = its.map(itemJornada).filter((x, i, a) => x && a.findIndex(y => y && y.v === x.v) === i);
+      if (itens.length >= 3) lista.push({ id: 'jor:' + id, grupo: 'jornada', titulo, desc, itens, ritmos: [7, 14] }); });
     lista.push({ id: 'auto:estudos', grupo: 'estudo', titulo: 'A Bíblia em ordem (estudos)', desc: 'Todas as páginas do caminho, da Criação à Igreja, na ordem da história.',
       itens: cam.flatMap(t => t.paginas).filter(pub).map(v => ({ t: 'p', v })), ritmos: [90, 180, 365] });
     C.trilhas.forEach(t => { const its = t.paginas.filter(pub).map(v => ({ t: 'p', v }));
@@ -589,7 +614,7 @@
     const st = estadoPlano(), cat = catalogo();
     const grupo = (g, tit, sub) => { const its = cat.filter(x => x.grupo === g); if (!its.length) return '';
       return `<div class="secao-t"><h2>${tit}</h2></div>${sub ? `<p class="mut" style="margin:-4px 0 12px">${sub}</p>` : ''}<div class="caminho">${its.map(x => `
-        <div class="passo2"><span class="t"><b>${esc(x.titulo)}</b><small style="margin-top:2px">${esc(x.desc || '')} · ${x.itens.length} ${x.grupo === 'leitura' ? 'capítulos' : 'leituras'}</small></span>
+        <div class="passo2"><span class="t"><b>${esc(x.titulo)}</b><small style="margin-top:2px">${esc(x.desc || '')} · ${x.itens.length} ${x.grupo === 'leitura' ? 'capítulos' : 'leituras'}</small>${x.grupo === 'jornada' ? `<details class="jor-lista"><summary>📖 Ver o que vamos ler</summary><ol>${x.itens.map(it => `<li>${esc(nomeItem(it))}</li>`).join('')}</ol></details>` : ''}</span>
           <span class="linha-acoes">${x.ritmos.map(d => `<button class="btn peq${meuPlano && meuPlano.plano === x.id && meuPlano.dias === d ? ' pri' : ''}" data-plano="${esc(x.id)}" data-dias="${d}">${ritmoTxt(d)} · ${Math.max(1, Math.ceil(x.itens.length / d))}/dia</button>`).join('')}</span></div>`).join('')}</div>`; };
     app.innerHTML = `<div class="pg-topo"><a class="voltar" href="#inicio" aria-label="Voltar">${IC.volta}</a><span class="onde">Planos de leitura</span><span style="width:44px"></span></div>
       ${st ? `<section class="semanal">
@@ -604,6 +629,7 @@
       <div class="linha-acoes" style="margin-top:14px"><button class="btn peq" id="plParar">Parar este plano</button></div>`
       : `<section class="semanal"><p class="rot">PLANOS DE LEITURA</p><p class="num">Escolha um plano e o seu ritmo</p><p class="dica">O app divide a leitura pelos dias e mostra o que ler a cada dia. Se atrasar, é só continuar.</p></section>`}
       ${grupo('igreja', 'Planos da sua igreja', '')}
+      ${grupo('jornada', 'Jornadas por tema', 'Estudos e capítulos escolhidos sobre um assunto, em 1 ou 2 semanas.')}
       ${grupo('estudo', 'A Bíblia em ordem', 'Os estudos do app, na ordem da história.')}
       ${grupo('leitura', 'Leitura da Bíblia', 'O texto bíblico, capítulo por capítulo. Marque cada capítulo como lido no leitor.')}
       ${grupo('trilha', 'Uma trilha por vez', '')}`;
