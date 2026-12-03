@@ -183,5 +183,5 @@
     return { caps: out, erros };
   }
   const nomeCap = k => { const [c, n] = k.split('.'); return (INFO[c] ? INFO[c].n : c) + ' ' + n; };
-  window.BS_BIBLIA = { linkar, abrir, LIVROS, INFO, capitulos, nomeCap, versos: (cod, c) => livro(cod).then(L => L.c[c - 1] || []), inicio: () => { secao = null; }, cabecalho };
+  window.BS_BIBLIA = { linkar, abrir, LIVROS, INFO, capitulos, nomeCap, versos: (cod, c) => livro(cod).then(L => L.c[c - 1] || []), carregar: cod => livro(cod), inicio: () => { secao = null; }, cabecalho };
 })();

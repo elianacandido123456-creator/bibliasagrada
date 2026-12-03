@@ -82,7 +82,8 @@
     area().innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px;align-items:start">
       <div><label for="edT">Trilha</label><select id="edT">${T.map(t => `<option value="${esc(t.id)}" ${t.id === selT ? 'selected' : ''}>${esc(t.titulo)}</option>`).join('')}</select>
         <p><button class="btn pri" id="edNova" style="width:100%">+ Nova página nesta trilha</button></p>
-        <div class="lista">${lista.map((p, i) => {
+        <input id="qEd" type="search" placeholder="Buscar página nesta trilha" autocomplete="off" style="margin-bottom:8px">
+        <div class="lista" id="edLista">${lista.map((p, i) => {
           let h = '';
           if (p.secao !== sec) { sec = p.secao; h += `<p class="mut" style="margin:10px 0 0;font-weight:700">${esc(sec || 'Sem seção')}</p>`; }
           return h + `<div class="item" style="cursor:default;${selP === p.slug ? 'border-color:var(--az);background:#fff' : ''}">
@@ -92,6 +93,10 @@
         }).join('') || '<p class="mut">Nenhuma página nesta trilha.</p>'}</div></div>
       <div id="edForm"><div class="card"><p class="mut">Escolha uma página à esquerda para editar, ou crie uma nova.</p></div></div></div>`;
     $('edT').onchange = e => { selT = e.target.value; selP = null; telaPaginas(); };
+    $('qEd').oninput = () => { const q = norm($('qEd').value); let tit = null, vis = false;
+      [...$('edLista').children].forEach(el => { if (el.tagName === 'P') { if (tit) tit.hidden = q && !vis; tit = el; vis = false; return; }
+        el.hidden = !!q && !norm(el.textContent).includes(q); if (!el.hidden) vis = true; });
+      if (tit) tit.hidden = q && !vis; };
     $('edNova').onclick = () => { selP = null; formPagina(null); };
     area().querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { selP = b.dataset.sel; telaPaginas(); });
     area().querySelectorAll('[data-up],[data-dn]').forEach(b => b.onclick = () => mover(lista, +(b.dataset.up ?? b.dataset.dn), b.dataset.up !== undefined ? -1 : 1));

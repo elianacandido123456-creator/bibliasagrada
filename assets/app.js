@@ -232,8 +232,19 @@
   }
 
   // ---------------- rotas ----------------
+  // Busca simples numa lista já desenhada: esconde itens sem o texto e os títulos que ficarem vazios
+  function filtroLista(input, raiz, itens, titulos) {
+    const q = semAcento(input.value).trim();
+    raiz.querySelectorAll(itens).forEach(el => { el.hidden = !!q && !semAcento(el.textContent).includes(q); });
+    if (titulos) raiz.querySelectorAll(titulos).forEach(h => { let n = h.nextElementSibling; while (n && !n.matches(titulos) && !n.querySelector(itens) && !n.matches(itens)) n = n.nextElementSibling; h.hidden = !!q && !(n && (n.matches(itens) ? !n.hidden : n.querySelector(itens + ':not([hidden])'))); });
+    let vazio = raiz.querySelector('.busca-vazia'); const nada = q && !raiz.querySelector(itens + ':not([hidden])');
+    if (nada && !vazio) { vazio = document.createElement('p'); vazio.className = 'mut busca-vazia'; vazio.textContent = 'Nada encontrado.'; raiz.appendChild(vazio); } else if (!nada && vazio) vazio.remove();
+  }
+  let rotaAnterior = '';
   function rota() {
     const h = decodeURIComponent(location.hash.slice(1)) || 'inicio';
+    if (h === 'biblia' && rotaAnterior !== 'biblia') { livroAberto = null; capAtual = null; buscaBib = ''; resBusca = null; vezBusca++; }
+    rotaAnterior = h;
     if (h.startsWith('t-')) trilha(h.slice(2));
     else if (h.startsWith('p-')) pagina(h.slice(2));
     else if (h === 'plano') planos();
@@ -366,7 +377,7 @@
     const n = t.paginas.filter(s => lidos.has(s)).length;
     app.innerHTML = `<p><a href="#inicio">← Início</a></p>${t.livros ? `<p class="livrostxt">${esc(t.livros)}</p>` : ''}<h1>${esc(t.titulo)}</h1><p class="mut">${esc(t.descricao)}</p>
       ${barra(n, t.paginas.length)}<p class="mut">${n} de ${t.paginas.length} lidas</p>
-      ${(() => {
+      ${t.paginas.length > 8 ? '<div class="busca"><input id="qTri" type="search" placeholder="Buscar nesta trilha" autocomplete="off"></div>' : ''}<div id="triLista">${(() => {
         let html = '', sec = null;
         t.paginas.forEach((s, i) => {
           const p = C.paginas[s], l = lidos.has(s);
@@ -374,7 +385,8 @@
           html += `<a class="item ${l ? 'lido' : ''}" href="#p-${s}"><span class="dot">${l ? '✓' : i + 1}</span><span>${p.tipo === 'estudo' ? '' : `<span class="tag">${TIPO_ROTULO[p.tipo]}</span>`}${esc(p.titulo)}${p.publicado === false ? ' <span class="pill pend">rascunho</span>' : ''}</span></a>`;
         });
         return html + (sec !== null ? '</div>' : '');
-      })()}`;
+      })()}</div>`;
+    if ($('qTri')) $('qTri').oninput = () => filtroLista($('qTri'), $('triLista'), 'a.item', 'h2');
   }
 
   // Dá forma às partes do estudo: "Em uma frase", "Ligações rápidas", "Onde Jesus aparece" e "Oração"
@@ -558,42 +570,78 @@
       <dt>Versículo-chave</dt><dd>${lk(L.chave)}</dd><dt>Por onde começar</dt><dd>${comece}</dd></dl>
       ${sl ? `<a class="btn peq" href="#p-${sl}">📖 Estudo: ${esc(C.paginas[sl].titulo)}</a>` : ''}</div>`;
   }
+  let refrescarBiblia = null, capAtual = null, buscaBib = '', resBusca = null, vezBusca = 0;
+  const semAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   function bibliaTela() {
     const B = window.BS_BIBLIA; if (!B) { app.innerHTML = '<p>Leitor indisponível.</p>'; return; }
     let ult = null; try { ult = localStorage.getItem('bs-cap'); } catch (e) {}
-    const largo = LARGO(), atual = largo ? (ult || 'GEN.1') : null;
-    if (largo && !livroAberto) livroAberto = atual.split('.')[0];
-    const LG = window.BS_LIVROS;
-    const bloco = (tit, livros) => `<div class="secao-t"><h2>${tit}</h2></div>${LG ? [...new Set(livros.map(([c]) => LG[c] && LG[c].g))].map(g => `<p class="grupo-livros">${esc(LG.G[g] || '')}</p>${blocoLivros(livros.filter(([c]) => LG[c] && LG[c].g === g))}`).join('') : blocoLivros(livros)}`;
+    const largo = LARGO(), LG = window.BS_LIVROS;
     const blocoLivros = livros => `<div class="livros">${livros.map(([c, n, k]) => {
       const lid = Array.from({ length: k }, (_, i) => c + '.' + (i + 1)).filter(x => capsLidos.has(x)).length;
-      return `<button type="button" class="livro${livroAberto === c ? ' aberto' : ''}${lid === k ? ' completo' : ''}" data-livro="${c}"><b>${esc(n)}</b><small>${lid ? lid + '/' : ''}${k} cap.</small></button>
-        ${livroAberto === c ? livroInfo(c) + `<div class="caps">${Array.from({ length: k }, (_, i) => { const ch = c + '.' + (i + 1); return `<button type="button" class="${capsLidos.has(ch) ? 'lido' : ''}${largo && ch === (localStorage.getItem('bs-cap') || atual) ? ' atual' : ''}" data-cap="${ch}" aria-label="${esc(n)} ${i + 1}">${i + 1}</button>`; }).join('')}</div>` : ''}`;
+      return `<button type="button" class="livro${livroAberto === c ? ' aberto' : ''}${lid === k ? ' completo' : ''}" data-livro="${c}" data-nome="${esc(semAcento(n))}"><b>${esc(n)}</b><small>${lid ? lid + '/' : ''}${k} cap.</small></button>
+        ${livroAberto === c ? livroInfo(c) + `<div class="caps">${Array.from({ length: k }, (_, i) => { const ch = c + '.' + (i + 1); return `<button type="button" class="${capsLidos.has(ch) ? 'lido' : ''}${largo && ch === capAtual ? ' atual' : ''}" data-cap="${ch}" aria-label="${esc(n)} ${i + 1}">${i + 1}</button>`; }).join('')}</div>` : ''}`;
     }).join('')}</div>`;
-    const lista = () => `<div class="links-bib"><a class="link-livros" href="#favoritos">⭐ Meus favoritos</a></div>${!largo && ult ? `<a class="continuar" style="border:1px solid var(--lin);margin-bottom:8px" href="#biblia" id="contLer"><span><small>Continuar lendo</small><b>${esc(B.nomeCap(ult))}</b></span>${IC.seta}</a>` : ''}
-      ${bloco('Antigo Testamento', B.LIVROS.slice(0, 39))}${bloco('Novo Testamento', B.LIVROS.slice(39))}`;
-    const ligar = el => {
-      if ($('contLer')) $('contLer').onclick = e => { e.preventDefault(); const [c, n] = ult.split('.'); B.abrir(c, +n, 0, 0); };
-      el.querySelectorAll('[data-livro]').forEach(b => b.onclick = () => { livroAberto = livroAberto === b.dataset.livro ? null : b.dataset.livro; desenharLista(); });
-      ligarCaps(el);
-    };
-    let desenharLista;
+    const bloco = (tit, livros) => `<div class="bloco-test"><div class="secao-t"><h2>${tit}</h2></div>${LG ? [...new Set(livros.map(([c]) => LG[c] && LG[c].g))].map(g => `<div class="grupo"><p class="grupo-livros">${esc(LG.G[g] || '')}</p>${blocoLivros(livros.filter(([c]) => LG[c] && LG[c].g === g))}</div>`).join('') : blocoLivros(livros)}</div>`;
+    const continuar = ult ? `<a class="continuar" style="border:1px solid var(--lin);margin:0 0 8px" href="#biblia" id="contLer"><span><small>Continuar lendo</small><b>${esc(B.nomeCap(ult))}</b></span>${IC.seta}</a>` : '';
+    const topoLista = `<div class="busca bib-busca"><input id="qBib" type="search" placeholder="Buscar livro, referência (João 3:16) ou palavra" autocomplete="off" value="${esc(buscaBib)}"></div><div id="bibRes"></div>
+      <div class="links-bib"><a class="link-livros" href="#favoritos">⭐ Meus favoritos</a></div>`;
     if (!largo) {
-      B.painel = null; refrescarBiblia = null;
-      desenharLista = () => { const y = scrollY; bibliaTela(); scrollTo(0, y); };
-      app.innerHTML = `<div class="pg-topo"><a class="voltar" href="#inicio" aria-label="Voltar">${IC.volta}</a><span class="onde">Bíblia · Bíblia Livre</span><span style="width:44px"></span></div>${lista()}`;
-      ligar(app);
-      return;
+      B.painel = null;
+      app.innerHTML = `<div class="pg-topo"><a class="voltar" href="#inicio" aria-label="Voltar">${IC.volta}</a><span class="onde">Bíblia · Bíblia Livre</span><span style="width:44px"></span></div>${topoLista}${continuar}<div id="bibLivros"></div>`;
+    } else {
+      app.innerHTML = `<h1 class="tit-tela">Bíblia</h1><div class="bib-g"><div class="bib-lista" id="bibLista">${topoLista}<div id="bibLivros"></div></div><div class="bib-leitor" id="bibLeitor"></div></div>`;
+      B.painel = $('bibLeitor');
+      if (capAtual) { const [c, n] = capAtual.split('.'); B.abrir(c, +n, 0, 0); }
+      else $('bibLeitor').innerHTML = `<div class="card bib-vazio"><h2>Escolha um livro</h2><p class="mut">Toque num livro à esquerda e depois no capítulo. Você também pode buscar um livro, uma referência (ex.: João 3:16) ou uma palavra.</p>${continuar}</div>`;
     }
-    app.innerHTML = `<h1 class="tit-tela">Bíblia</h1><div class="bib-g"><div class="bib-lista" id="bibLista"></div><div class="bib-leitor" id="bibLeitor"></div></div>`;
-    desenharLista = () => { const el = $('bibLista'); if (!el) return; const y = el.scrollTop; el.innerHTML = lista(); ligar(el); el.scrollTop = y; };
-    desenharLista();
-    const a = $('bibLista').querySelector('.livro.aberto'); if (a) $('bibLista').scrollTop = a.offsetTop - 70;
+    const desenharLista = () => {
+      const el = $('bibLivros'); if (!el) return;
+      el.innerHTML = bloco('Antigo Testamento', B.LIVROS.slice(0, 39)) + bloco('Novo Testamento', B.LIVROS.slice(39));
+      el.querySelectorAll('[data-livro]').forEach(b => b.onclick = () => { livroAberto = livroAberto === b.dataset.livro ? null : b.dataset.livro; desenharLista(); });
+      ligarCaps(el); filtrar();
+    };
+    // filtra os livros pelo nome e mostra atalhos de referência / busca por palavra
+    const filtrar = () => {
+      const q = semAcento(buscaBib).trim(), el = $('bibLivros'), res = $('bibRes'); if (!el || !res) return;
+      const ref = q ? (B.linkar(esc(buscaBib)).match(/data-r="([^"]+)"/) || [])[1] : null;
+      const soNome = q && !ref;
+      el.querySelectorAll('.livro').forEach(b => { b.hidden = soNome && !b.dataset.nome.includes(q); });
+      el.querySelectorAll('.grupo').forEach(g => { g.hidden = soNome && !g.querySelector('.livro:not([hidden])'); });
+      el.querySelectorAll('.bloco-test').forEach(g => { g.hidden = soNome && !g.querySelector('.livro:not([hidden])'); });
+      const nada = soNome && !el.querySelector('.livro:not([hidden])');
+      let h = '';
+      if (ref) { const [cod, c, v1, v2] = ref.split('.'); h += `<button type="button" class="res-acao" data-abrir="${ref}">📖 Abrir ${esc(B.nomeCap(cod + '.' + c))}${+v1 ? ':' + v1 + (+v2 && v2 !== v1 ? '-' + v2 : '') : ''}</button>`; }
+      if (q.length >= 3 && !ref) h += `<button type="button" class="res-acao" data-palavra="1">🔎 Procurar “${esc(buscaBib.trim())}” em toda a Bíblia</button>`;
+      if (nada && q.length < 3) h += '<p class="mut sm">Nenhum livro com esse nome.</p>';
+      if (resBusca && resBusca.q === q) h += resBusca.html;
+      res.innerHTML = h;
+      const ab = res.querySelector('[data-abrir]'); if (ab) ab.onclick = () => { const [cod, c, v1, v2] = ab.dataset.abrir.split('.'); B.abrir(cod, +c, +v1 || 0, +v2 || 0); };
+      const pl = res.querySelector('[data-palavra]'); if (pl) pl.onclick = () => buscarPalavra(q);
+      res.querySelectorAll('[data-vs]').forEach(a => a.onclick = () => { const [cod, c, v] = a.dataset.vs.split('.'); B.abrir(cod, +c, +v, +v); });
+    };
+    async function buscarPalavra(q) {
+      const minha = ++vezBusca, todos = q.split(/[^a-z0-9]+/).filter(Boolean), longos = todos.filter(w => w.length > 2), termos = longos.length ? longos : todos, achados = [], MAX = 300;
+      const testes = termos.map(w => new RegExp('(^|[^a-z0-9])' + w));
+      const marca = t => { let x = esc(t); termos.forEach(w => { const re = new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').split('').map(ch => ({ a: '[aáàâã]', e: '[eéê]', i: '[ií]', o: '[oóôõ]', u: '[uúü]', c: '[cç]' })[ch] || ch).join('') + ')', 'gi'); x = x.replace(re, '<mark>$1</mark>'); }); return x; };
+      for (let i = 0; i < B.LIVROS.length && achados.length < MAX; i++) {
+        const [cod, nome] = B.LIVROS[i];
+        resBusca = { q, html: `<p class="mut sm">Procurando… ${esc(nome)} (${i + 1} de 66)</p>` }; if (minha === vezBusca) filtrar();
+        let L; try { L = await B.carregar(cod); } catch (e) { resBusca = { q, html: '<p class="mut sm">Sem internet: a busca por palavra só funciona nos livros já abertos antes.</p>' }; continue; }
+        if (minha !== vezBusca) return;
+        L.c.forEach((vs, ci) => vs.forEach((t, vi) => { if (achados.length >= MAX || !t) return; const tl = semAcento(t.replace(/[{}]/g, '')); if (testes.every(re => re.test(tl))) achados.push([cod, ci + 1, vi + 1, t.replace(/[{}]/g, '')]); }));
+      }
+      if (minha !== vezBusca) return;
+      resBusca = { q, html: `<p class="res-tot">${achados.length >= MAX ? 'Mais de ' + MAX + ' versículos. Use mais palavras para refinar.' : achados.length + (achados.length === 1 ? ' versículo encontrado' : ' versículos encontrados')}</p>
+        <div class="res-lista">${achados.map(([cod, c, v, t]) => `<button type="button" class="res-vs" data-vs="${cod}.${c}.${v}"><b>${esc(B.INFO[cod].n)} ${c}:${v}</b><span>${marca(t)}</span></button>`).join('')}</div>` };
+      filtrar();
+    }
+    $('qBib').oninput = e => { buscaBib = e.target.value; filtrar(); };
+    if ($('contLer')) $('contLer').onclick = e => { e.preventDefault(); const [c, n] = ult.split('.'); B.abrir(c, +n, 0, 0); };
     refrescarBiblia = desenharLista;
-    B.painel = $('bibLeitor');
-    const [c, n] = atual.split('.'); B.abrir(c, +n, 0, 0);
+    desenharLista();
+    if (largo) { const a = $('bibLista').querySelector('.livro.aberto'); if (a) $('bibLista').scrollTop = a.offsetTop - 70; }
   }
-  document.addEventListener('bs-abriu', e => { if (refrescarBiblia && location.hash === '#biblia') { livroAberto = e.detail.cod; refrescarBiblia(); } });
+  document.addEventListener('bs-abriu', e => { if (refrescarBiblia && location.hash === '#biblia') { livroAberto = e.detail.cod; capAtual = e.detail.cod + '.' + e.detail.c; refrescarBiblia(); } });
 
   let abaFav = 'versos', corFav = '';
   async function favoritosTela() {
@@ -609,11 +657,14 @@
       <p class="mut" style="margin-top:-8px">Só você vê seus favoritos, marcações e notas. Na Bíblia, toque num versículo para marcar.</p>
       <div class="abas">${abas.map(([k, t]) => `<button type="button" class="aba${abaFav === k ? ' on' : ''}" data-aba="${k}">${t}</button>`).join('')}</div>
       ${abaFav === 'cores' ? `<div class="abas cores-filtro">${['', 'amarelo', 'verde', 'azul', 'rosa'].map(k => `<button type="button" class="aba${corFav === k ? ' on' : ''}" data-corf="${k}">${k ? `<i class="bola c-${k}"></i>${k}` : 'Todas'}</button>`).join('')}</div>` : ''}
+      <div class="busca"><input id="qFav" type="search" placeholder="Buscar nos favoritos e nas notas" autocomplete="off"></div>
       <div id="favLista" class="fav-lista">${abaFav === 'estudos'
         ? (estudos.length ? estudos.map(sl => `<a class="item" href="#p-${sl}"><span class="dot">★</span><span>${esc(C.paginas[sl].titulo)}</span></a>`).join('') : '<p class="mut">Nenhum estudo favorito. Toque em ☆ Favoritar no topo de um estudo.</p>')
         : (refs.length ? refs.map(r => `<div class="fav-v" data-r="${r}"><p class="mut">Carregando…</p></div>`).join('') : `<p class="mut">${abaFav === 'notas' ? 'Nenhuma nota ainda.' : 'Nada por aqui ainda.'} Abra a Bíblia, toque num versículo e use a barra que aparece.</p>`)}</div>`;
     app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { abaFav = b.dataset.aba; favoritosTela(); });
     app.querySelectorAll('[data-corf]').forEach(b => b.onclick = () => { corFav = b.dataset.corf; favoritosTela(); });
+    const fil = () => $('qFav') && filtroLista($('qFav'), $('favLista'), '.fav-v, .item');
+    $('qFav').oninput = fil;
     for (const el of app.querySelectorAll('.fav-v')) {
       const [cod, c, v] = el.dataset.r.split('.'), m = marcas.get('v:' + el.dataset.r) || {}, nota = notasV.get('verso:' + el.dataset.r);
       let t = ''; try { t = (await B.versos(cod, +c))[+v - 1] || ''; } catch (e) { t = ''; }
@@ -622,6 +673,7 @@
       el.innerHTML = `<a class="ref" role="button" tabindex="0" data-r="${cod}.${c}.${v}.${v}">${esc(B.nomeCap(cod + '.' + c))}:${v}</a>${m.favorito ? ' <span class="estrela">★</span>' : ''}
         <p class="fav-t">${t ? esc(t.replace(/[{}]/g, '')) : '<span class="mut">Abra para ler (sem internet agora).</span>'}</p>${nota ? `<p class="fav-n">📝 ${esc(nota)}</p>` : ''}`;
     }
+    fil();
   }
 
   function conta() {

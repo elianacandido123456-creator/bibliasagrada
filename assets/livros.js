@@ -2,7 +2,7 @@
 // Onde a Bíblia não diz, o texto diz que não diz; atribuições tradicionais aparecem como tradição.
 window.BS_LIVROS = (function () {
   const G = {
-    lei: 'Lei (Pentateuco)', hist: 'Históricos', poe: 'Poéticos e de sabedoria', pma: 'Profetas maiores', pme: 'Profetas menores',
+    lei: 'Lei (Pentateuco)', hist: 'Históricos', poe: 'Sabedoria e oração', pma: 'Profetas maiores', pme: 'Profetas menores',
     evg: 'Evangelhos', at: 'História da Igreja', pau: 'Cartas de Paulo', ger: 'Cartas gerais', pro: 'Profecia'
   };
   const L = {
