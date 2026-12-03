@@ -409,6 +409,7 @@
       ${st ? `<div class="caminho" id="hojePlano">${st.pend.length ? st.hoje.slice(0, 3).map(linhaItem).join('') : '<p class="mut">Plano concluído! 🎉 Escolha o próximo.</p>'}</div><p class="mut" style="margin:8px 0 0">${esc(st.pl.titulo)} · dia ${st.dia} de ${st.D}${st.atrasados > st.porDia ? ` · ${st.atrasados} atrasadas` : ''}</p>`
         : `<a class="atalho" href="#plano"><span class="ico">${IC.cal}</span><span><b>Escolha um plano de leitura</b><small>A Bíblia em ordem, a Bíblia inteira, o Novo Testamento e mais</small></span></a>`}</div>
       ${perguntaDoDia()}
+      ${comoEstou()}
       <div class="b-mais"><div class="secao-t"><h2>Mais</h2></div>
       <div class="atalhos">
         <a class="atalho" href="#biblia"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg></span><span><b>Bíblia</b><small>Os 66 livros: leia e conheça cada um</small></span></a>
@@ -431,7 +432,7 @@
         <div class="grade">${comp.map(t => { const n = t.paginas.filter(s => lidos.has(s)).length;
           return `<a class="card trilha" style="text-decoration:none;color:inherit" href="#t-${t.id}">${t.livros ? `<small class="livrostxt">${esc(t.livros)}</small>` : ''}<h3>${esc(t.titulo)}</h3><p>${esc(t.descricao)}</p>${barra(n, t.paginas.length)}<p class="mut" style="margin:6px 0 0">${n} de ${t.paginas.length} lidas</p></a>`; }).join('')}</div></div>` : ''}
 </div>`;
-    ligarCaps(app);
+    ligarCaps(app); ligarSentir(app);
   }
 
 
@@ -547,8 +548,53 @@
     ['quem-e-jesus', 'Quem é Jesus', 'O que a Bíblia diz que Ele é: o Messias prometido, Deus que se fez homem, o Senhor que volta.',
       ['As promessas do Messias, época por época', 'ISA.9', 'JHN.1', 'Por que Jesus é Deus', 'Para que Ele veio', 'PHP.2', 'COL.1', 'Quem dizem que eu sou? A transfiguração e o caminho para Jerusalém', 'HEB.1', 'REV.1', 'Quem eu sou em Cristo']],
     ['fe-em-tempos-dificeis', 'Fé em tempos difíceis', 'Abraão, José, Jó, Davi, Elias, Habacuque e Paulo: confiar em Deus quando a vida dói.',
-      ['Fé em tempos difíceis', 'GEN.22', 'JOB.1', 'JOB.42', 'Por que o justo sofre, como no livro de Jó?', 'PSA.13', '1KI.19', 'HAB.3', 'DAN.3', '2CO.12', 'ROM.8', 'Fé', 'Os Heróis da Fé']]
+      ['Fé em tempos difíceis', 'GEN.22', 'JOB.1', 'JOB.42', 'Por que o justo sofre, como no livro de Jó?', 'PSA.13', '1KI.19', 'HAB.3', 'DAN.3', '2CO.12', 'ROM.8', 'Fé', 'Os Heróis da Fé']],
+    ['nunca-li-a-biblia', 'Nunca li a Bíblia', 'Para quem está começando: uma leitura por dia, da Criação à ressurreição de Jesus e à promessa de tudo novo.',
+      ['Por onde começar a ler a Bíblia se nunca li?', 'Qual é a mensagem central da Bíblia?', 'GEN.1', 'GEN.3', 'GEN.12', 'EXO.20', 'PSA.23', 'ISA.53', 'LUK.2', 'MAT.5', 'LUK.15', 'LUK.23', 'LUK.24', 'REV.21'], [14]],
+    ['herois-da-fe', 'Heróis da fé', 'Hebreus 11 e as histórias por trás de cada nome: Abel, Noé, Abraão, José, Moisés, Raabe, Gideão, Davi e Daniel.',
+      ['Os Heróis da Fé', 'HEB.11', 'GEN.4', 'GEN.6', 'GEN.22', 'GEN.50', 'EXO.14', 'JOS.2', 'JDG.7', '1SA.17', 'DAN.6', 'HEB.12'], [12]],
+    ['apocalipse-sem-medo', 'Apocalipse sem medo', 'O último livro da Bíblia explicado passo a passo: Jesus vence, e no fim Deus faz tudo novo.',
+      ['REV.1', 'As Sete Igrejas', 'REV.4', 'REV.5', 'O Trono e o Cordeiro', 'Os Selos, as Trombetas e as Taças', 'A Vitória do Cordeiro', 'O que é o arrebatamento e como os cristãos entendem o fim dos tempos?', 'Quem é o Anticristo e o que é a marca da besta?', 'A volta de Jesus', 'REV.21', 'REV.22', 'O Novo Céu e a Nova Terra'], [13]]
   ];
+  // "Como estou hoje?": versículos para o momento (só o texto bíblico) + jornada ligada.
+  const SENTIR = [
+    ['😟', 'Ansioso', ['PHP.4.6-7', '1PE.5.7', 'MAT.6.34'], 'aprendendo-a-orar'],
+    ['😢', 'Triste', ['PSA.34.18', 'MAT.5.4', 'PSA.30.5'], 'fe-em-tempos-dificeis'],
+    ['😨', 'Com medo', ['ISA.41.10', 'PSA.23.4', 'JOS.1.9'], 'fe-em-tempos-dificeis'],
+    ['😩', 'Cansado', ['MAT.11.28-29', 'ISA.40.29', 'ISA.40.31'], 'fe-em-tempos-dificeis'],
+    ['😔', 'Culpado', ['1JN.1.9', 'PSA.32.5', 'ROM.8.1'], 'vencendo-o-pecado'],
+    ['🫥', 'Sozinho', ['HEB.13.5', 'PSA.27.10', 'MAT.28.20'], 'quem-e-jesus'],
+    ['😠', 'Com raiva', ['EPH.4.26', 'JAS.1.19-20', 'PRO.15.1'], 'vencendo-o-pecado'],
+    ['🧭', 'Sem direção', ['PRO.3.5-6', 'PSA.119.105', 'JAS.1.5'], 'aprendendo-a-orar'],
+    ['⚔️', 'Tentado', ['1CO.10.13', 'HEB.4.15-16', 'MAT.26.41'], 'vencendo-o-pecado'],
+    ['🙌', 'Grato', ['PSA.103.1-2', '1TH.5.18', 'PSA.136.1'], null]
+  ];
+  function comoEstou() {
+    return `<div class="b-sentir"><div class="secao-t"><h2>💬 Como estou hoje?</h2></div>
+      <div class="sent-chips">${SENTIR.map(([e, r], i) => `<button type="button" class="sent-chip" data-sent="${i}">${e} ${esc(r)}</button>`).join('')}</div>
+      <div id="sentRes" aria-live="polite"></div></div>`;
+  }
+  function ligarSentir(raiz) {
+    raiz.querySelectorAll('[data-sent]').forEach(b => b.onclick = async () => {
+      const ja = b.classList.contains('on');
+      raiz.querySelectorAll('.sent-chip').forEach(x => x.classList.remove('on'));
+      const res = $('sentRes'); if (ja) { res.innerHTML = ''; return; }
+      b.classList.add('on');
+      const [, rot, refs, jor] = SENTIR[+b.dataset.sent], B = BS_BIBLIA;
+      res.innerHTML = '<p class="mut">Carregando…</p>';
+      try {
+        const blocos = await Promise.all(refs.map(async r => {
+          const [cod, c, vs] = r.split('.'), [v1, v2 = v1] = vs.split('-').map(Number), cap = await B.versos(cod, +c);
+          const txt = cap.slice(v1 - 1, v2).join(' ').replace(/\{\([^)]*\)\}:\s*/g, '').replace(/[{}]/g, '');
+          return `<blockquote class="sent-v">${esc(txt)}<button type="button" class="sent-ref" data-r="${cod}.${c}.${v1}.${v2}">${esc(B.nomeCap(cod + '.' + c))}:${v1}${v2 > v1 ? '-' + v2 : ''}</button></blockquote>`;
+        }));
+        const j = jor && catalogo().find(x => x.id === 'jor:' + jor);
+        res.innerHTML = `<p class="mut" style="margin:10px 0 6px">A Bíblia para quem está ${esc(rot.toLowerCase())}:</p>${blocos.join('')}`
+          + (j ? `<a class="sent-jor" href="#plano">Jornada: <b>${esc(j.titulo)}</b> ${IC.seta}</a>` : '');
+        res.querySelectorAll('[data-r]').forEach(x => x.onclick = () => { const [cd, c, a, z] = x.dataset.r.split('.'); B.abrir(cd, +c, +a, +z); });
+      } catch (e) { res.innerHTML = '<p class="mut">Não foi possível carregar agora. Tente de novo com internet.</p>'; }
+    });
+  }
   function itemJornada(x) {
     const B = window.BS_BIBLIA, cap = /^([1-3]?[A-Z]{2,3})\.(\d+)$/.exec(x);
     if (cap) return B.INFO[cap[1]] ? { t: 'c', v: x } : null;
@@ -566,8 +612,8 @@
     const lista = [];
     planosIgreja.forEach(p => lista.push({ id: 'igreja:' + p.id, grupo: 'igreja', titulo: p.titulo, desc: p.descricao,
       itens: (p.itens || []).filter(it => it.t === 'c' ? B.INFO[String(it.v).split('.')[0]] : pub(it.v)), ritmos: [p.dias] }));
-    JORNADAS.forEach(([id, titulo, desc, its]) => { const itens = its.map(itemJornada).filter((x, i, a) => x && a.findIndex(y => y && y.v === x.v) === i);
-      if (itens.length >= 3) lista.push({ id: 'jor:' + id, grupo: 'jornada', titulo, desc, itens, ritmos: [7, 14] }); });
+    JORNADAS.forEach(([id, titulo, desc, its, ritmos]) => { const itens = its.map(itemJornada).filter((x, i, a) => x && a.findIndex(y => y && y.v === x.v) === i);
+      if (itens.length >= 3) lista.push({ id: 'jor:' + id, grupo: 'jornada', titulo, desc, itens, ritmos: ritmos || [7, 14] }); });
     lista.push({ id: 'auto:estudos', grupo: 'estudo', titulo: 'A Bíblia em ordem (estudos)', desc: 'Todas as páginas do caminho, da Criação à Igreja, na ordem da história.',
       itens: cam.flatMap(t => t.paginas).filter(pub).map(v => ({ t: 'p', v })), ritmos: [90, 180, 365] });
     C.trilhas.forEach(t => { const its = t.paginas.filter(pub).map(v => ({ t: 'p', v }));
@@ -629,7 +675,7 @@
       <div class="linha-acoes" style="margin-top:14px"><button class="btn peq" id="plParar">Parar este plano</button></div>`
       : `<section class="semanal"><p class="rot">PLANOS DE LEITURA</p><p class="num">Escolha um plano e o seu ritmo</p><p class="dica">O app divide a leitura pelos dias e mostra o que ler a cada dia. Se atrasar, é só continuar.</p></section>`}
       ${grupo('igreja', 'Planos da sua igreja', '')}
-      ${grupo('jornada', 'Jornadas por tema', 'Estudos e capítulos escolhidos sobre um assunto, em 1 ou 2 semanas.')}
+      ${grupo('jornada', 'Jornadas por tema', 'Estudos e capítulos escolhidos sobre um assunto, no seu ritmo.')}
       ${grupo('estudo', 'A Bíblia em ordem', 'Os estudos do app, na ordem da história.')}
       ${grupo('leitura', 'Leitura da Bíblia', 'O texto bíblico, capítulo por capítulo. Marque cada capítulo como lido no leitor.')}
       ${grupo('trilha', 'Uma trilha por vez', '')}`;
