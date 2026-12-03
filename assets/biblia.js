@@ -55,6 +55,71 @@
   function fechar() { if (modal) { modal.remove(); modal = null; document.removeEventListener('keydown', tecla); } }
   function tecla(e) { if (e.key === 'Escape') fechar(); }
 
+  // Marcações: tocar no versículo seleciona; a barra permite cor, favorito, nota, copiar e compartilhar.
+  const CORES = ['amarelo', 'verde', 'azul', 'rosa'];
+  const limpo = t => String(t || '').replace(/[{}]/g, '');
+  function rotulo(cod, c, ns) {
+    ns = [...ns].sort((x, y) => x - y); const partes = []; let i = 0;
+    while (i < ns.length) { let j = i; while (j + 1 < ns.length && ns[j + 1] === ns[j] + 1) j++; partes.push(i === j ? ns[i] : ns[i] + '-' + ns[j]); i = j + 1; }
+    return `${INFO[cod].n} ${c}:${partes.join(', ')}`;
+  }
+  async function copiar(txt) {
+    try { await navigator.clipboard.writeText(txt); return true; } catch (e) {
+      const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch (e2) {} t.remove(); return ok;
+    }
+  }
+  function ligarMarcas(card, caixa, cod, c, vs) {
+    const M = window.BS_BIBLIA; if (typeof M.marca !== 'function') return;
+    const barra = card.querySelector('.vs-barra'), sel = new Set();
+    const ref = n => `v:${cod}.${c}.${n}`, chaveNota = n => `verso:${cod}.${c}.${n}`;
+    const pintar = n => {
+      const p = caixa.querySelector('#vs-' + n); if (!p) return;
+      const m = M.marca(ref(n)) || {}, nota = M.getNota(chaveNota(n));
+      CORES.forEach(k => p.classList.toggle('m-' + k, m.cor === k));
+      p.classList.toggle('fav', !!m.favorito); p.classList.toggle('sel', sel.has(n));
+      let s = p.querySelector('.vs-nota'); if (nota) { if (!s) { s = document.createElement('span'); s.className = 'vs-nota'; p.appendChild(s); } s.textContent = '📝 ' + nota; } else if (s) s.remove();
+    };
+    vs.forEach((_, i) => pintar(i + 1));
+    const desenhar = (modo) => {
+      if (!sel.size) { barra.hidden = true; barra.innerHTML = ''; return; }
+      barra.hidden = false;
+      const ns = [...sel], todosFav = ns.every(n => (M.marca(ref(n)) || {}).favorito);
+      if (modo === 'nota') {
+        const n = Math.min(...ns);
+        barra.innerHTML = `<div class="vb-topo"><b>Nota em ${esc(rotulo(cod, c, [n]))}</b><button type="button" class="vb-x" data-acao="limpar" aria-label="Fechar">✕</button></div>
+          <textarea maxlength="2000" placeholder="O que Deus falou com você neste versículo? Só você vê.">${esc(M.getNota(chaveNota(n)))}</textarea>
+          <div class="vb-acoes"><button type="button" class="btn pri peq" data-acao="salvarNota">Salvar nota</button><button type="button" class="btn peq" data-acao="voltar">Cancelar</button></div>`;
+        barra.querySelector('textarea').focus(); return;
+      }
+      barra.innerHTML = `<div class="vb-topo"><b>${esc(rotulo(cod, c, ns))}</b><span class="vb-msg"></span><button type="button" class="vb-x" data-acao="limpar" aria-label="Limpar seleção">✕</button></div>
+        <div class="vb-acoes"><span class="vb-cores">${CORES.map(k => `<button type="button" class="cor c-${k}" data-cor="${k}" aria-label="Marcar de ${k}"></button>`).join('')}<button type="button" class="cor c-nenhuma" data-cor="" aria-label="Tirar a cor">✕</button></span>
+        <button type="button" class="btn peq" data-acao="fav">${todosFav ? '★ Favorito' : '☆ Favoritar'}</button>
+        <button type="button" class="btn peq" data-acao="nota">✍️ Nota</button>
+        <button type="button" class="btn peq" data-acao="copiar">📋 Copiar</button>
+        ${navigator.share ? '<button type="button" class="btn peq" data-acao="share">📤 Enviar</button>' : ''}</div>`;
+    };
+    const texto = () => { const ns = [...sel].sort((x, y) => x - y); return `"${ns.map(n => limpo(vs[n - 1])).join(' ')}" — ${rotulo(cod, c, ns)} (Bíblia Livre)`; };
+    const aviso = t => { const m = barra.querySelector('.vb-msg'); if (m) m.textContent = t; };
+    caixa.addEventListener('click', e => {
+      if (e.target.closest('a')) return;
+      const p = e.target.closest('.vs[data-v]'); if (!p) return;
+      const n = +p.dataset.v; sel.has(n) ? sel.delete(n) : sel.add(n); pintar(n); desenhar();
+    });
+    barra.addEventListener('click', async e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const ns = [...sel], ac = b.dataset.acao;
+      if (b.dataset.cor !== undefined) { await M.aoMarcar(ns.map(ref), { cor: b.dataset.cor || null }); sel.clear(); ns.forEach(pintar); desenhar(); return; }
+      if (ac === 'limpar') { sel.clear(); ns.forEach(pintar); desenhar(); }
+      else if (ac === 'fav') { const todos = ns.every(n => (M.marca(ref(n)) || {}).favorito); await M.aoMarcar(ns.map(ref), { favorito: !todos }); ns.forEach(pintar); desenhar(); aviso(todos ? 'Tirado dos favoritos' : 'Salvo nos favoritos ✓'); }
+      else if (ac === 'nota') desenhar('nota');
+      else if (ac === 'voltar') desenhar();
+      else if (ac === 'salvarNota') { const n = Math.min(...ns); await M.salvarNota(chaveNota(n), barra.querySelector('textarea').value.trim()); sel.clear(); ns.forEach(pintar); desenhar(); }
+      else if (ac === 'copiar') { const ok = await copiar(texto()); aviso(ok ? 'Copiado ✓' : 'Não foi possível copiar'); }
+      else if (ac === 'share') { try { await navigator.share({ text: texto() }); } catch (err) {} }
+    });
+  }
+
   async function abrir(cod, c, v1, v2) {
     fechar();
     const inf = INFO[cod], minha = ++vez;
@@ -62,7 +127,7 @@
     const painel = window.BS_BIBLIA.painel, emPainel = painel && document.body.contains(painel) && matchMedia('(min-width:1100px)').matches;
     const card = document.createElement('div');
     card.className = 'card leitor' + (emPainel ? ' no-painel' : '');
-    card.innerHTML = `<div class="leitor-topo"><button class="btn peq" data-nav="-1" aria-label="Capítulo anterior">◀</button><h3>${esc(inf.n)} ${c}</h3><button class="btn peq" data-nav="1" aria-label="Próximo capítulo">▶</button>${emPainel ? '' : '<button class="btn peq" data-fechar aria-label="Fechar">✕</button>'}</div><div class="leitor-texto"><p class="mut">Carregando…</p></div><div class="leitor-rodape"><button type="button" class="btn" id="capLido"></button><a class="btn" target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}${v1 ? '.' + v1 + (v2 && v2 !== v1 ? '-' + v2 : '') : ''}.ARC">Outra versão</a></div>`;
+    card.innerHTML = `<div class="leitor-topo"><button class="btn peq" data-nav="-1" aria-label="Capítulo anterior">◀</button><h3>${esc(inf.n)} ${c}</h3><button class="btn peq" data-nav="1" aria-label="Próximo capítulo">▶</button>${emPainel ? '' : '<button class="btn peq" data-fechar aria-label="Fechar">✕</button>'}</div><div class="leitor-texto"><p class="mut">Carregando…</p></div><div class="vs-barra" hidden></div><div class="leitor-rodape"><button type="button" class="btn" id="capLido"></button><a class="btn" target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}${v1 ? '.' + v1 + (v2 && v2 !== v1 ? '-' + v2 : '') : ''}.ARC">Outra versão</a></div>`;
     if (emPainel) { painel.innerHTML = ''; painel.appendChild(card); document.dispatchEvent(new CustomEvent('bs-abriu', { detail: { cod, c } })); }
     else {
       modal = document.createElement('div'); modal.className = 'modal biblia-modal'; modal.appendChild(card);
@@ -82,7 +147,8 @@
       if (minha !== vez) return;
       const vs = L.c[c - 1] || [];
       const tit = L.t && L.t[c] ? `<p class="mut"><i>${esc(L.t[c])}</i></p>` : '';
-      caixa.innerHTML = tit + vs.map((t, i) => { const n = i + 1, on = v1 && n >= v1 && n <= (v2 || v1); return `<p class="vs${on ? ' on' : ''}" id="vs-${n}"><sup>${n}</sup> ${t ? verso(t) : `<span class="mut">Este versículo não está disponível nesta versão. <a target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}.${n}.ARC">Ler online</a></span>`}</p>`; }).join('') + `<div class="leitor-fim"><p class="mut">📖 Abra também a sua Bíblia e leia o capítulo completo.</p><p class="credito">${CREDITO}</p></div>`;
+      caixa.innerHTML = tit + vs.map((t, i) => { const n = i + 1, on = v1 && n >= v1 && n <= (v2 || v1); return `<p class="vs${on ? ' on' : ''}" id="vs-${n}" data-v="${n}"><sup>${n}</sup> ${t ? verso(t) : `<span class="mut">Este versículo não está disponível nesta versão. <a target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}.${n}.ARC">Ler online</a></span>`}</p>`; }).join('') + `<div class="leitor-fim"><p class="mut">📖 Abra também a sua Bíblia e leia o capítulo completo.</p><p class="credito">${CREDITO}</p></div>`;
+      ligarMarcas(card, caixa, cod, c, vs);
       if (v1) { const el = caixa.querySelector('#vs-' + v1); if (el) el.scrollIntoView({ block: 'center' }); } else caixa.scrollTop = 0;
     } catch (e) {
       if (minha === vez) caixa.innerHTML = '<p class="mut">Não foi possível abrir este texto agora. Verifique a internet e tente de novo (depois de aberto uma vez, ele fica disponível offline).</p>';
@@ -116,5 +182,5 @@
     return { caps: out, erros };
   }
   const nomeCap = k => { const [c, n] = k.split('.'); return (INFO[c] ? INFO[c].n : c) + ' ' + n; };
-  window.BS_BIBLIA = { linkar, abrir, LIVROS, INFO, capitulos, nomeCap, inicio: () => { secao = null; }, cabecalho };
+  window.BS_BIBLIA = { linkar, abrir, LIVROS, INFO, capitulos, nomeCap, versos: (cod, c) => livro(cod).then(L => L.c[c - 1] || []), inicio: () => { secao = null; }, cabecalho };
 })();

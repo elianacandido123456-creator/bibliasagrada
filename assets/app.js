@@ -1,6 +1,6 @@
 // Página do aluno: login, primeiro acesso, estudo, progresso e anotações
 (function () {
-  const diasLeitura = new Set(), capsLidos = new Set();
+  const diasLeitura = new Set(), capsLidos = new Set(), marcas = new Map(), notasV = new Map();
   let meuPlano = null, planosIgreja = [];
   const LS = {
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -18,6 +18,8 @@
         if (op.k === 'prog') r = op.feito ? await sb.from('progresso').upsert({ user_id: uid, igreja_id: membro.igreja_id, tipo: op.tipo, item: op.item, atualizado_em: op.em })
           : await sb.from('progresso').delete().match({ user_id: uid, tipo: op.tipo, item: op.item });
         else if (op.k === 'nota') r = await sb.from('anotacoes').upsert({ user_id: uid, chave: op.chave, texto: op.texto, atualizado_em: op.em });
+        else if (op.k === 'marc') r = (op.favorito || op.cor) ? await sb.from('marcacoes').upsert({ user_id: uid, ref: op.ref, favorito: !!op.favorito, cor: op.cor || null, atualizado_em: op.em })
+          : await sb.from('marcacoes').delete().match({ user_id: uid, ref: op.ref });
         else if (op.k === 'plano') r = op.parar ? await sb.from('planos_usuario').delete().eq('user_id', uid)
           : await sb.from('planos_usuario').upsert({ user_id: uid, igreja_id: membro.igreja_id, plano: op.plano, dias: op.dias, inicio: op.inicio, atualizado_em: op.em });
       } catch (e) { r = { error: e }; }
@@ -126,11 +128,23 @@
     ]);
     if (rPlano.error) meuPlano = LS.get('bs-meu-plano', null); else { meuPlano = rPlano.data || null; LS.set('bs-meu-plano', meuPlano); }
     if (rPlanos.error) planosIgreja = LS.get('bs-planos', []); else { planosIgreja = rPlanos.data || []; LS.set('bs-planos', planosIgreja); }
+    const [rMarc, rNotasV] = await Promise.all([
+      sb.from('marcacoes').select('ref,favorito,cor,atualizado_em'),
+      sb.from('anotacoes').select('chave,texto').like('chave', 'verso:%')
+    ]);
+    if (rMarc.error) LS.get('bs-marc', []).forEach(m => marcas.set(m.ref, m)); else { (rMarc.data || []).forEach(m => marcas.set(m.ref, m)); LS.set('bs-marc', [...marcas.values()]); }
+    if (rNotasV.error) LS.get('bs-notasv', []).forEach(([k, t]) => notasV.set(k, t)); else { (rNotasV.data || []).forEach(n => n.texto && notasV.set(n.chave, n.texto)); LS.set('bs-notasv', [...notasV]); }
+    LS.get('bs-fila', []).forEach(o => { if (o.k === 'marc') { if (o.favorito || o.cor) marcas.set(o.ref, { ref: o.ref, favorito: !!o.favorito, cor: o.cor || null, atualizado_em: o.em }); else marcas.delete(o.ref); }
+      if (o.k === 'nota' && o.chave.startsWith('verso:')) { if (o.texto) notasV.set(o.chave, o.texto); else notasV.delete(o.chave); } });
     const filaPlano = LS.get('bs-fila', []).filter(o => o.k === 'plano').pop();
     if (filaPlano) meuPlano = filaPlano.parar ? null : { plano: filaPlano.plano, dias: filaPlano.dias, inicio: filaPlano.inicio };
     enviarFila();
     if (window.BS_BIBLIA) {
       BS_BIBLIA.estaLido = k => capsLidos.has(k);
+      BS_BIBLIA.marca = ref => marcas.get(ref) || null;
+      BS_BIBLIA.getNota = k => notasV.get(k) || '';
+      BS_BIBLIA.aoMarcar = (refs, patch) => Promise.all(refs.map(r => salvarMarca(r, patch)));
+      BS_BIBLIA.salvarNota = salvarNotaVerso;
       document.addEventListener('bs-cap', async e => { await marcar('cap', e.detail.chave, e.detail.lido); e.detail.depois(); const h = location.hash; if (h === '#biblia' && refrescarBiblia) refrescarBiblia(); else if (h === '#plano' || h === '#biblia') rota(); });
     }
     try { (JSON.parse(localStorage.getItem('bs-dias') || '[]')).forEach(d => diasLeitura.add(d)); } catch (e) {}
@@ -219,12 +233,13 @@
     else if (h === 'plano') planos();
     else if (h === 'biblia') bibliaTela();
     else if (h === 'livros') livrosTela();
+    else if (h === 'favoritos') favoritosTela();
     else if (h === 'explorar') explorar();
     else if (h === 'conta') conta();
     else inicio();
     const r = h.startsWith('t-') || h.startsWith('p-') ? 'inicio' : h === 'livros' ? 'biblia' : h;
     document.querySelectorAll('#navBaixo [data-r],#menuTopo [data-r]').forEach(a => a.classList.toggle('ativo', a.dataset.r === r));
-    app.dataset.tela = h.startsWith('t-') ? 'trilha' : h.startsWith('p-') ? 'pagina' : ['plano', 'biblia', 'explorar', 'conta', 'livros'].includes(h) ? h : 'inicio';
+    app.dataset.tela = h.startsWith('t-') ? 'trilha' : h.startsWith('p-') ? 'pagina' : ['plano', 'biblia', 'explorar', 'conta', 'livros', 'favoritos'].includes(h) ? h : 'inicio';
     window.scrollTo(0, 0);
   }
 
@@ -244,6 +259,28 @@
     } catch (e) { r = { error: e }; }
     if (r.error) enfileirar({ k: 'prog', tipo, item, feito, em });
     return true;
+  }
+
+  // Favoritos e cores: o que não for para a nuvem agora vai pela fila
+  async function salvarMarca(ref, patch) {
+    const atual = marcas.get(ref) || { ref, favorito: false, cor: null };
+    const novo = { ...atual, ...patch, ref, atualizado_em: new Date().toISOString() };
+    if (novo.favorito || novo.cor) marcas.set(ref, novo); else marcas.delete(ref);
+    LS.set('bs-marc', [...marcas.values()]);
+    let r;
+    try {
+      r = (novo.favorito || novo.cor) ? await sb.from('marcacoes').upsert({ user_id: uid, ref, favorito: !!novo.favorito, cor: novo.cor || null, atualizado_em: novo.atualizado_em })
+        : await sb.from('marcacoes').delete().match({ user_id: uid, ref });
+    } catch (e) { r = { error: e }; }
+    if (r.error) enfileirar({ k: 'marc', ref, favorito: !!novo.favorito, cor: novo.cor || null, em: novo.atualizado_em });
+  }
+  async function salvarNotaVerso(chave, texto) {
+    if (texto) notasV.set(chave, texto); else notasV.delete(chave);
+    LS.set('bs-notasv', [...notasV]);
+    const em = new Date().toISOString();
+    let r;
+    try { r = texto ? await sb.from('anotacoes').upsert({ user_id: uid, chave, texto, atualizado_em: em }) : await sb.from('anotacoes').delete().match({ user_id: uid, chave }); } catch (e) { r = { error: e }; }
+    if (r.error) enfileirar({ k: 'nota', chave, texto, em });
   }
 
   function autosave(el, chave, estado) {
@@ -294,6 +331,7 @@
       <div class="b-mais"><div class="secao-t"><h2>Mais</h2></div>
       <div class="atalhos">
         <a class="atalho" href="#biblia"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg></span><span><b>Bíblia</b><small>Leia capítulo por capítulo</small></span></a>
+        <a class="atalho" href="#favoritos"><span class="ico">⭐</span><span><b>Meus favoritos</b><small>${[...marcas.values()].filter(m => m.favorito).length} favoritos · ${notasV.size} notas</small></span></a>
         <a class="atalho" href="#livros"><span class="ico">📚</span><span><b>Os 66 livros</b><small>Quem escreveu, sobre o quê e por onde começar</small></span></a>
         <a class="atalho" href="#explorar"><span class="ico">${IC.lupa}</span><span><b>Explorar</b><small>Pessoas, temas e lugares ligados entre si</small></span></a>
       </div></div></div>
@@ -370,7 +408,7 @@
     app.innerHTML = `<div class="pag-g"><nav class="pag-ind" aria-label="Páginas da trilha"><div class="card"><a class="ind-tit" href="#t-${t.id}"><small>${t.livros ? esc(t.livros) : 'Trilha'}</small>${esc(t.titulo)}</a>${barra(nT, t.paginas.length)}${indice}</div></nav><div class="pagina">
       <div class="pg-topo"><a class="voltar" href="#t-${t.id}" aria-label="Voltar para ${esc(t.titulo)}">${IC.volta}</a><span class="onde">${esc(t.titulo)} · ${i + 1} de ${t.paginas.length}</span><span style="width:44px"></span></div>
       <div class="pg-prog"><i style="width:${pct(i + 1, t.paginas.length)}%"></i></div>
-      <div class="chips"><span class="chip">${TIPO_ROTULO[p.tipo]}</span>${p.secao ? `<span class="chip cinza">${esc(p.secao)}</span>` : ''}</div>
+      <div class="chips"><button type="button" class="chip chip-fav${marcas.get('p:' + sl) ? ' on' : ''}" id="btFav">${marcas.get('p:' + sl) ? '★ Favorito' : '☆ Favoritar'}</button><span class="chip">${TIPO_ROTULO[p.tipo]}</span>${p.secao ? `<span class="chip cinza">${esc(p.secao)}</span>` : ''}</div>
       <h1>${esc(p.titulo)}</h1>${p.subtitulo ? `<p class="sub">${esc(p.subtitulo)}</p>` : ''}
       <article class="conteudo" id="conteudo">${markdown(p.md, C.alias)}</article>
       <section class="nota" id="secNota"><h3>📝 O que Deus falou comigo</h3>
@@ -388,6 +426,10 @@
     if (lig) { const tit = lig.previousElementSibling; $('pagLig').innerHTML = `<div class="card"><p class="rot-lig">Ligações</p>${lig.outerHTML}</div>`; lig.classList.add('lig-orig'); if (tit) tit.classList.add('lig-orig'); }
     const atual = app.querySelector('.pag-ind a.on'), cx = app.querySelector('.pag-ind .card'); if (atual && cx && atual.offsetTop > cx.clientHeight - 80) cx.scrollTop = atual.offsetTop - cx.clientHeight / 2;
         document.querySelector('.barra-acao a[href="#secNota"]').onclick = e => { e.preventDefault(); $('secNota').scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => $('nota').focus(), 400); };
+    $('btFav').onclick = async () => {
+      const on = !marcas.get('p:' + sl); await salvarMarca('p:' + sl, { favorito: on });
+      const b = $('btFav'); if (b) { b.classList.toggle('on', on); b.textContent = on ? '★ Favorito' : '☆ Favoritar'; }
+    };
     $('btLido').onclick = async () => {
       const novo = !lidos.has(sl);
       if (await marcar('topico', sl, novo)) { const b = $('btLido'); b.className = 'btn ' + (novo ? 'ok' : 'pri'); b.textContent = novo ? '✓ Lida' : 'Marcar como lida'; if (novo) marcarDia(); }
@@ -532,7 +574,7 @@
       return `<button type="button" class="livro${livroAberto === c ? ' aberto' : ''}${lid === k ? ' completo' : ''}" data-livro="${c}"><b>${esc(n)}</b><small>${lid ? lid + '/' : ''}${k} cap.</small></button>
         ${livroAberto === c ? livroInfo(c) + `<div class="caps">${Array.from({ length: k }, (_, i) => { const ch = c + '.' + (i + 1); return `<button type="button" class="${capsLidos.has(ch) ? 'lido' : ''}${largo && ch === (localStorage.getItem('bs-cap') || atual) ? ' atual' : ''}" data-cap="${ch}" aria-label="${esc(n)} ${i + 1}">${i + 1}</button>`; }).join('')}</div>` : ''}`;
     }).join('')}</div>`;
-    const lista = () => `<a class="link-livros" href="#livros">📚 Conheça os 66 livros</a>${!largo && ult ? `<a class="continuar" style="border:1px solid var(--lin);margin-bottom:8px" href="#biblia" id="contLer"><span><small>Continuar lendo</small><b>${esc(B.nomeCap(ult))}</b></span>${IC.seta}</a>` : ''}
+    const lista = () => `<div class="links-bib"><a class="link-livros" href="#livros">📚 Os 66 livros</a><a class="link-livros" href="#favoritos">⭐ Meus favoritos</a></div>${!largo && ult ? `<a class="continuar" style="border:1px solid var(--lin);margin-bottom:8px" href="#biblia" id="contLer"><span><small>Continuar lendo</small><b>${esc(B.nomeCap(ult))}</b></span>${IC.seta}</a>` : ''}
       ${bloco('Antigo Testamento', B.LIVROS.slice(0, 39))}${bloco('Novo Testamento', B.LIVROS.slice(39))}`;
     const ligar = el => {
       if ($('contLer')) $('contLer').onclick = e => { e.preventDefault(); const [c, n] = ult.split('.'); B.abrir(c, +n, 0, 0); };
@@ -558,6 +600,35 @@
     const [c, n] = atual.split('.'); B.abrir(c, +n, 0, 0);
   }
   document.addEventListener('bs-abriu', e => { if (refrescarBiblia && location.hash === '#biblia') { livroAberto = e.detail.cod; refrescarBiblia(); } });
+
+  let abaFav = 'versos', corFav = '';
+  async function favoritosTela() {
+    const B = window.BS_BIBLIA;
+    const ordemLivro = cod => (B.INFO[cod] || { i: 99 }).i;
+    const chaveOrd = r => { const [cod, c, v] = r.split('.'); return ordemLivro(cod) * 1e6 + (+c) * 1e3 + (+v); };
+    const versos = [...marcas.values()].filter(m => m.ref.startsWith('v:') && (abaFav === 'cores' ? m.cor && (!corFav || m.cor === corFav) : m.favorito)).map(m => m.ref.slice(2));
+    const notas = [...notasV.keys()].map(k => k.slice(6));
+    const estudos = [...marcas.values()].filter(m => m.ref.startsWith('p:') && m.favorito && C.paginas[m.ref.slice(2)]).map(m => m.ref.slice(2));
+    const abas = [['versos', '⭐ Versículos'], ['cores', '🖍️ Marcados'], ['notas', '📝 Notas'], ['estudos', '📖 Estudos']];
+    const refs = (abaFav === 'notas' ? notas : versos).sort((a, b) => chaveOrd(a) - chaveOrd(b));
+    app.innerHTML = `<h1 class="tit-tela">Meus favoritos</h1>
+      <p class="mut" style="margin-top:-8px">Só você vê seus favoritos, marcações e notas. Na Bíblia, toque num versículo para marcar.</p>
+      <div class="abas">${abas.map(([k, t]) => `<button type="button" class="aba${abaFav === k ? ' on' : ''}" data-aba="${k}">${t}</button>`).join('')}</div>
+      ${abaFav === 'cores' ? `<div class="abas cores-filtro">${['', 'amarelo', 'verde', 'azul', 'rosa'].map(k => `<button type="button" class="aba${corFav === k ? ' on' : ''}" data-corf="${k}">${k ? `<i class="bola c-${k}"></i>${k}` : 'Todas'}</button>`).join('')}</div>` : ''}
+      <div id="favLista" class="fav-lista">${abaFav === 'estudos'
+        ? (estudos.length ? estudos.map(sl => `<a class="item" href="#p-${sl}"><span class="dot">★</span><span>${esc(C.paginas[sl].titulo)}</span></a>`).join('') : '<p class="mut">Nenhum estudo favorito. Toque em ☆ Favoritar no topo de um estudo.</p>')
+        : (refs.length ? refs.map(r => `<div class="fav-v" data-r="${r}"><p class="mut">Carregando…</p></div>`).join('') : `<p class="mut">${abaFav === 'notas' ? 'Nenhuma nota ainda.' : 'Nada por aqui ainda.'} Abra a Bíblia, toque num versículo e use a barra que aparece.</p>`)}</div>`;
+    app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { abaFav = b.dataset.aba; favoritosTela(); });
+    app.querySelectorAll('[data-corf]').forEach(b => b.onclick = () => { corFav = b.dataset.corf; favoritosTela(); });
+    for (const el of app.querySelectorAll('.fav-v')) {
+      const [cod, c, v] = el.dataset.r.split('.'), m = marcas.get('v:' + el.dataset.r) || {}, nota = notasV.get('verso:' + el.dataset.r);
+      let t = ''; try { t = (await B.versos(cod, +c))[+v - 1] || ''; } catch (e) { t = ''; }
+      if (!document.body.contains(el)) return;
+      el.className = 'fav-v' + (m.cor ? ' m-' + m.cor : '');
+      el.innerHTML = `<a class="ref" role="button" tabindex="0" data-r="${cod}.${c}.${v}.${v}">${esc(B.nomeCap(cod + '.' + c))}:${v}</a>${m.favorito ? ' <span class="estrela">★</span>' : ''}
+        <p class="fav-t">${t ? esc(t.replace(/[{}]/g, '')) : '<span class="mut">Abra para ler (sem internet agora).</span>'}</p>${nota ? `<p class="fav-n">📝 ${esc(nota)}</p>` : ''}`;
+    }
+  }
 
   function conta() {
     app.innerHTML = `<p><a href="#inicio">← Início</a></p><h1>Minha conta</h1>
