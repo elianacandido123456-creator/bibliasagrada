@@ -418,3 +418,4 @@ main[data-tela=favoritos]{max-width:900px}
 .leitor-perg a:first-of-type{border-top:0}
 .perguntas-ligadas .lista{margin-top:8px}
 .perguntas-ligadas .item{display:flex;flex-direction:row;align-items:center;gap:12px;margin:0;text-align:left;font-weight:600}
+.grupo-livros{margin:14px 0 6px;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#8A5200}
