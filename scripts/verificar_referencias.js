@@ -1,7 +1,7 @@
 // Confere todas as referências bíblicas do conteúdo: livro, capítulo e versículo precisam existir.
 // Uso: node scripts/verificar_referencias.js [arquivos.md...]   (sem argumentos: conteudo/*.md e assets/livros.js)
 const fs = require('fs'), path = require('path');
-global.window = {}; global.document = { addEventListener() {} }; global.navigator = {}; global.location = { protocol: 'file:' };
+global.window = { addEventListener() {} }; global.document = { addEventListener() {} }; global.navigator = {}; global.location = { protocol: 'file:' };
 eval(fs.readFileSync(path.join(__dirname, '../assets/biblia.js'), 'utf8'));
 const B = window.BS_BIBLIA, cache = {};
 const livro = c => cache[c] ||= JSON.parse(fs.readFileSync(path.join(__dirname, `../assets/biblia/${c}.json`)));
