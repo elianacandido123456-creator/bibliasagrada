@@ -345,7 +345,7 @@
 
 <!-- aliases: Buscai primeiro o reino de Deus, Mateus 6 33, Buscar primeiro o Reino -->
 
-**Resposta curta:** Jesus falava a pessoas preocupadas com comida, bebida e roupa. Buscar primeiro o Reino é colocar Deus e a vontade dele em primeiro lugar e confiar que o Pai cuida do necessário. Não é uma fórmula para ficar rico.
+**Resposta curta:** Jesus falava a pessoas preocupadas com comida, bebida e roupa. Buscar primeiro o Reino é colocar Deus e a vontade dele em primeiro lugar e confiar que o Pai cuida do necessário.
 
 **Passagem principal:** Mateus 6:25-34
 
@@ -355,10 +355,6 @@
 - **A promessa:** "Mas buscai primeiramente o reino de Deus e sua justiça, e todas essas coisas vos serão acrescentadas" (Mateus 6:33). "Essas coisas" são o sustento: comida, bebida e roupa.
 - **Reino de Deus** é Deus reinando: a sua vontade sendo feita, como na oração "Venha o teu Reino. Seja feita tua vontade" (Mateus 6:10). 🔗 [[Reino de Deus]]
 - **"Sua justiça":** buscar viver do jeito certo diante de Deus, não só receber bênçãos.
-
-## Uso comum × sentido original
-- **Como costumam usar:** "Se eu der prioridade a Deus, Ele vai me dar tudo o que eu quero."
-- **O que o texto diz:** quem confia em Deus e põe o Reino em primeiro lugar não precisa viver ansioso, porque o Pai cuida do necessário.
 
 ## 📌 Para a vida
 - **Antes de planejar o dia, pergunte:** o que Deus quer que eu faça hoje?
@@ -546,7 +542,7 @@
 
 <!-- aliases: Tudo posso, Filipenses 4 13, Posso todas as coisas, Contentamento -->
 
-**Resposta curta:** Paulo escreveu isso falando de contentamento: com a força de Cristo, ele conseguia viver bem tanto na fartura quanto na fome. Não é uma promessa de que vamos conseguir qualquer coisa que quisermos.
+**Resposta curta:** Paulo escreveu isso falando de contentamento: com a força de Cristo, ele conseguia viver bem tanto na fartura quanto na fome.
 
 **Passagem principal:** Filipenses 4:10-13
 
@@ -557,12 +553,8 @@
 - **E então: "Posso todas as coisas em Cristo que me fortalece"** (4:13).
 - **Ele escrevia preso** (Filipenses 1:13).
 
-## Uso comum × sentido original
-- **Como costumam usar:** "Vou passar na prova, ganhar o jogo, conseguir o emprego, porque tudo posso."
-- **O que o texto diz:** com a força de Cristo, eu consigo passar por qualquer situação, boa ou ruim, sem perder a paz e a fé.
-
 ## 📌 Para a vida
-- **A força de Cristo serve para atravessar a vida, não só para vencer competições.**
+- **A força de Cristo sustenta em qualquer situação da vida.**
 
 ## 🧭 Continue navegando
 - [[Paulo]] · [[Timóteo]] · [[Jesus sobre dízimos, ofertas e dinheiro]]
@@ -756,10 +748,6 @@
 - **No mesmo sermão, Jesus manda discernir:** reconhecer os falsos profetas "pelos seus frutos" (Mateus 7:15-16).
 - **"Não julgueis pela aparência, mas julgai pela correta justiça"** (João 7:24).
 - **Corrigir com mansidão:** "restaurai ao tal com espírito de mansidão, prestando atenção a ti mesmo" (Gálatas 6:1).
-
-## Uso comum × sentido original
-- **Como costumam usar:** "Ninguém pode dizer que nada do que eu faço é errado."
-- **O que o texto diz:** não condene os outros com arrogância nem com dois pesos e duas medidas; olhe primeiro para você e, depois, ajude o outro com humildade.
 
 ## 🧭 Continue navegando
 - [[Os principais ensinamentos de Jesus]] · [[A misericórdia]]

@@ -436,3 +436,13 @@ main[data-tela=favoritos]{max-width:900px}
 .bib-lista .bib-busca{top:0;margin-top:0;padding-top:12px}
 main[data-tela=biblia] .busca,main[data-tela=favoritos] .busca,main[data-tela=trilha] .busca{background:var(--bg)}
 .bib-lista .bib-busca{background:#fff}
+/* nomes e glossário no texto bíblico */
+.nm{cursor:pointer;border-radius:3px}
+.nm-nome{text-decoration:underline dashed #7FA6DE;text-underline-offset:4px;text-decoration-thickness:1.5px}
+.nm-glo{text-decoration:underline dotted #C9A45C;text-underline-offset:4px;text-decoration-thickness:2px}
+.nm:hover,.nm:focus{background:#EEF4FC;outline:none}
+.nm-card{margin:2px 0 14px;padding:12px 16px;border-radius:14px;background:#F7FAFE;border:1px solid #D9E5F7;font:15px/1.55 Inter,system-ui,sans-serif;color:var(--ink)}
+.nm-card p{margin:0 0 8px}
+.nm-tipo{font-size:11px!important;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--az);margin-bottom:2px!important}
+.nm-tit{font:700 17px Fraunces,Georgia,serif}
+.nm-ref{font-size:14px;color:var(--mut)}

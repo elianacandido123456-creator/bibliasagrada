@@ -103,7 +103,7 @@
     const texto = () => { const ns = [...sel].sort((x, y) => x - y); return `"${ns.map(n => limpo(vs[n - 1])).join(' ')}" — ${rotulo(cod, c, ns)} (Bíblia Livre)`; };
     const aviso = t => { const m = barra.querySelector('.vb-msg'); if (m) m.textContent = t; };
     caixa.addEventListener('click', e => {
-      if (e.target.closest('a')) return;
+      if (e.target.closest('a, .nm, .nm-card')) return;
       const p = e.target.closest('.vs[data-v]'); if (!p) return;
       const n = +p.dataset.v; sel.has(n) ? sel.delete(n) : sel.add(n); pintar(n); desenhar();
     });
@@ -118,6 +118,46 @@
       else if (ac === 'salvarNota') { const n = Math.min(...ns); await M.salvarNota(chaveNota(n), barra.querySelector('textarea').value.trim()); sel.clear(); ns.forEach(pintar); desenhar(); }
       else if (ac === 'copiar') { const ok = await copiar(texto()); aviso(ok ? 'Copiado ✓' : 'Não foi possível copiar'); }
       else if (ac === 'share') { try { await navigator.share({ text: texto() }); } catch (err) {} }
+    });
+  }
+
+  // Nomes de pessoas/lugares (ligados aos estudos) e palavras do glossário: sublinhados na 1ª vez que aparecem no capítulo
+  const escRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function ligarNomes(caixa, cod, c) {
+    const nomes = window.BS_BIBLIA.nomesDoCap ? window.BS_BIBLIA.nomesDoCap(cod + '.' + c) : [], G = window.BS_GLOSSARIO || [];
+    const alvo = new Map(); // forma → {tipo, dado}
+    G.forEach(g => g.f.forEach(f => alvo.set(f, { k: 'g:' + g.t, g })));
+    nomes.forEach(n => n.formas.forEach(f => alvo.set(f, { k: 'n:' + f, n })));
+    if (!alvo.size) return;
+    const formas = [...alvo.keys()].sort((a, b) => b.length - a.length);
+    const re = new RegExp('(^|[^\\wÀ-ú])(' + formas.map(escRe).join('|') + ')(?![\\wÀ-ú])', 'g');
+    const usados = new Set();
+    caixa.querySelectorAll('.vs[data-v]').forEach(p => {
+      const nodos = []; const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT, { acceptNode: t => t.parentElement.closest('sup, a, .vs-nota, .nm') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+      while (w.nextNode()) nodos.push(w.currentNode);
+      nodos.forEach(t => {
+        const txt = t.nodeValue; let m, pos = 0; const frag = document.createDocumentFragment(); re.lastIndex = 0; let mudou = false;
+        while ((m = re.exec(txt))) {
+          const a = alvo.get(m[2]); if (!a || usados.has(a.k)) continue;
+          usados.add(a.k); mudou = true;
+          const ini = m.index + m[1].length;
+          frag.appendChild(document.createTextNode(txt.slice(pos, ini)));
+          const s = document.createElement('span'); s.className = 'nm ' + (a.n ? 'nm-nome' : 'nm-glo'); s.textContent = m[2]; s.tabIndex = 0; s.setAttribute('role', 'button'); s._d = a;
+          frag.appendChild(s); pos = ini + m[2].length;
+        }
+        if (mudou) { frag.appendChild(document.createTextNode(txt.slice(pos))); t.replaceWith(frag); }
+      });
+    });
+    caixa.addEventListener('click', e => {
+      const s = e.target.closest('.nm'); if (!s) return;
+      e.stopPropagation();
+      const p = s.closest('.vs'), aberto = p.nextElementSibling && p.nextElementSibling.classList.contains('nm-card') ? p.nextElementSibling : null;
+      if (aberto) { const igual = aberto._de === s; aberto.remove(); if (igual) return; }
+      const d = s._d, box = document.createElement('div'); box.className = 'nm-card'; box._de = s;
+      box.innerHTML = d.n
+        ? `<p class="nm-tipo">Estudo</p><p class="nm-tit">${esc(d.n.titulo)}</p>${d.n.frase ? `<p>${esc(d.n.frase)}</p>` : ''}<a class="btn peq pri" href="#p-${d.n.sl}">📖 Abrir o estudo</a>`
+        : `<p class="nm-tipo">Glossário</p><p class="nm-tit">${esc(d.g.t)}</p><p>${linkar(esc(d.g.d))}</p><p class="nm-ref">Veja: ${linkar(esc(d.g.r))}</p>`;
+      p.after(box);
     });
   }
 
@@ -149,6 +189,7 @@
       const vs = L.c[c - 1] || [];
       const tit = L.t && L.t[c] ? `<p class="mut"><i>${esc(L.t[c])}</i></p>` : '';
       caixa.innerHTML = tit + vs.map((t, i) => { const n = i + 1, on = v1 && n >= v1 && n <= (v2 || v1); return `<p class="vs${on ? ' on' : ''}" id="vs-${n}" data-v="${n}"><sup>${n}</sup> ${t ? verso(t) : `<span class="mut">Este versículo não está disponível nesta versão. <a target="_blank" rel="noopener" href="${ONLINE}${cod}.${c}.${n}.ARC">Ler online</a></span>`}</p>`; }).join('') + (() => { const pg = window.BS_BIBLIA.perguntasDoCap ? window.BS_BIBLIA.perguntasDoCap(cod + '.' + c) : []; return pg.length ? `<div class="leitor-perg"><p class="rot-perg">❓ Perguntas sobre este capítulo</p>${pg.map(x => `<a href="#p-${x.sl}">${esc(x.titulo)}</a>`).join('')}</div>` : ''; })() + `<div class="leitor-fim"><p class="mut">📖 Abra também a sua Bíblia e leia o capítulo completo.</p><p class="credito">${CREDITO}</p></div>`;
+      ligarNomes(caixa, cod, c);
       ligarMarcas(card, caixa, cod, c, vs);
       if (v1) { const el = caixa.querySelector('#vs-' + v1); if (el) el.scrollIntoView({ block: 'center' }); } else caixa.scrollTop = 0;
     } catch (e) {

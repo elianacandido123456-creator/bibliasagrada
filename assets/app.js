@@ -54,7 +54,29 @@
   let C = null, membro = null, uid = null;
   const lidos = new Set(), semanasFeitas = new Set(), citadoPor = {};
   const TIPO_ROTULO = { pessoa: '👤 Pessoa', tema: '🧵 Tema', lugar: '📍 Lugar', estudo: '✝️ Estudo', pergunta: '❓ Pergunta' };
-  const perguntasCap = {}; // 'JHN.3' → [slugs de perguntas cuja passagem principal está nesse capítulo]
+  const perguntasCap = {};
+  // Nomes de pessoas e lugares que viram link no texto da Bíblia. Só liga o nome ao estudo quando o estudo
+  // cita aquele capítulo e o livro é um dos principais do estudo (evita ligar "José" de Gênesis em Mateus 1).
+  let nomesIdx = null;
+  function construirNomes() {
+    nomesIdx = {}; const B = window.BS_BIBLIA; if (!B || !C) return nomesIdx;
+    for (const [sl, p] of Object.entries(C.paginas)) {
+      if (p.tipo !== 'pessoa' && p.tipo !== 'lugar') continue;
+      const caps = new Set(), porLivro = {};
+      B.inicio();
+      p.md.split('\n').forEach(l => { if (/^#{1,3} /.test(l)) B.cabecalho(l);
+        for (const m of B.linkar(l).matchAll(/data-r="([^.]+)\.(\d+)\./g)) { caps.add(m[1] + '.' + m[2]); porLivro[m[1]] = (porLivro[m[1]] || 0) + 1; } });
+      const topo = Math.max(0, ...Object.values(porLivro));
+      const principais = new Set(Object.keys(porLivro).filter(b => porLivro[b] >= 2 && porLivro[b] >= topo * 0.3));
+      const formas = p.titulo.split(':')[0].replace(/^(O|A|Os|As)\s+/, '').split(/,\s*|\s+e\s+/).map(x => x.trim()).filter(x => x.length > 2 && /^[A-ZÀ-Ú]/.test(x));
+      if (!formas.length) continue;
+      const frase = ((p.md.match(/\*\*Em uma frase:\*\*\s*(.*)/) || [])[1] || '').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a).replace(/\*\*/g, '');
+      caps.forEach(k => { if (principais.has(k.split('.')[0])) (nomesIdx[k] ||= []).push({ sl, titulo: p.titulo, formas, frase }); });
+    }
+    // um nome que aponta para dois estudos no mesmo capítulo fica sem link
+    Object.values(nomesIdx).forEach(lst => { const cont = {}; lst.forEach(x => x.formas.forEach(f => cont[f] = (cont[f] || 0) + 1)); lst.forEach(x => { x.formas = x.formas.filter(f => cont[f] === 1); }); });
+    return nomesIdx;
+  } // 'JHN.3' → [slugs de perguntas cuja passagem principal está nesse capítulo]
 
   $('fMenos').onclick = () => mudarFonte(-1);
   $('fMais').onclick = () => mudarFonte(1);
@@ -150,6 +172,7 @@
       BS_BIBLIA.getNota = k => notasV.get(k) || '';
       BS_BIBLIA.aoMarcar = (refs, patch) => Promise.all(refs.map(r => salvarMarca(r, patch)));
       BS_BIBLIA.salvarNota = salvarNotaVerso;
+      BS_BIBLIA.nomesDoCap = k => (nomesIdx || construirNomes())[k] || [];
       BS_BIBLIA.perguntasDoCap = k => (perguntasCap[k] || []).map(sl => ({ sl, titulo: C.paginas[sl].titulo }));
       document.addEventListener('bs-cap', async e => { await marcar('cap', e.detail.chave, e.detail.lido); e.detail.depois(); const h = location.hash; if (h === '#biblia' && refrescarBiblia) refrescarBiblia(); else if (h === '#plano' || h === '#biblia') rota(); });
     }
