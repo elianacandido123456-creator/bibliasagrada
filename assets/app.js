@@ -1114,6 +1114,7 @@
   }
 
   // ---------------- vida da igreja: recados (com aviso de novo), agenda, oração e testemunhos ----------------
+  let souAniversariante = false, nParabens = 0;
   let recados = null, recadosLidos = new Set(), agendaIg = null, minhaCel = null, meusPassos = null, meuDisc = null, meusPedidos = [], meuPerfil = null;
   async function carregarIgrejaVida() {
     const [r, l, a, ce, ps, dc] = await Promise.all([
@@ -1127,6 +1128,8 @@
     const [pv, pf] = await Promise.all([sb.rpc('vinculo_pedidos_lista'), sb.rpc('meu_perfil')]);
     if (!pv.error) meusPedidos = (pv.data || []).filter(x => x.e_comigo && x.status === 'pendente');
     if (!pf.error) meuPerfil = (pf.data || [])[0] || null;
+    const hj = new Date(); souAniversariante = !!(meuPerfil && meuPerfil.aniv_dia === hj.getDate() && meuPerfil.aniv_mes === hj.getMonth() + 1);
+    if (souAniversariante) { hj.setHours(0, 0, 0, 0); const { count } = await sb.from('alertas').select('id', { count: 'exact', head: true }).eq('tag', 'parabens').gte('criado_em', hj.toISOString()); nParabens = count || 0; }
     if (!ps.error) meusPassos = ps.data || [];
     if (!dc.error) meuDisc = (dc.data || [])[0] || null;
     if (!ce.error) { minhaCel = (ce.data || [])[0] || null; LS.set('bs-celula', minhaCel); } else minhaCel = LS.get('bs-celula', null);
@@ -1190,7 +1193,9 @@
     document.title = (n ? `(${n}) ` : '') + 'Bíblia Sagrada · Estudo';
     const box = $('iniIgreja'); if (!box) return;
     const r = naoLidos()[0], evs = proximos(8), ev = evs[0], sem = evs.filter(x => x.d - Date.now() < 7 * 864e5);
-    box.innerHTML = cartaoPedidos() + cartaoTermos() + (r ? `<a class="aviso-recado" href="#recados"><span class="ar-ico">📣</span><span><small>${n > 1 ? n + ' recados novos' : 'Recado novo'} · ${esc(r.autor_nome)}</small><b>${esc(r.titulo)}</b></span>${IC.seta}</a>` : '')
+    const cartaoAniv = souAniversariante ? `<a class="card" href="#alertas" style="display:block;margin:0 0 12px;text-decoration:none;color:inherit;border:2px solid var(--ouro)"><b style="font-size:18px">🎂 Feliz aniversário, ${esc(membro.nome.split(' ')[0])}!</b>
+      <p style="margin:6px 0 0">“O SENHOR te abençoe, e te guarde” (Números 6:24).${nParabens ? ` <b>Você recebeu ${nParabens} mensage${nParabens > 1 ? 'ns' : 'm'} de parabéns 💌</b>` : ''}</p></a>` : '';
+    box.innerHTML = cartaoAniv + cartaoPedidos() + cartaoTermos() + (r ? `<a class="aviso-recado" href="#recados"><span class="ar-ico">📣</span><span><small>${n > 1 ? n + ' recados novos' : 'Recado novo'} · ${esc(r.autor_nome)}</small><b>${esc(r.titulo)}</b></span>${IC.seta}</a>` : '')
       + (ev ? `<a class="aviso-ev" href="#agenda"><span class="ar-ico">📅</span><span><small>${sem.length > 1 ? sem.length + ' programações nos próximos 7 dias · ' : ''}${esc(quandoEv(ev.d))}</small><b>${esc(ev.a.titulo)}</b>${ev.a.local ? `<small>${esc(ev.a.local)}</small>` : ''}
           ${sem.slice(1, 3).map(x => `<small class="ev-prox">• ${esc(quandoEv(x.d))} · ${esc(x.a.titulo)}</small>`).join('')}${sem.length > 3 ? `<small class="ev-prox">e mais ${sem.length - 3}…</small>` : ''}</span>${IC.seta}</a>` : '');
     ligarPedidos(box); ligarTermos();
