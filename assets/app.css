@@ -704,3 +704,7 @@ html[data-tema="escuro"] .alerta-cri{background:#3A1614;color:#FFD9D5}
 .card .gid-vers small{color:#B5562B}
 .gid-rodape{display:flex;align-items:center;justify-content:center;gap:6px;font-size:12px;color:var(--mut);margin:16px 0 0}
 .gid-rodape .escudo{width:18px;height:18px}
+/* 2A: cargos, recado individual, alerta no painel */
+.tag.cargo{background:#F6EEDB;color:#8E3F1C}
+.alerta-ini{display:block;margin:0 0 12px;text-decoration:none;color:inherit;border:2px solid var(--ouro);font-weight:600}
+.rc-alvo{display:inline-block;font:600 12px Inter,system-ui,sans-serif;border-radius:8px;padding:2px 8px;background:#F6EEDB;color:#8E3F1C;margin-left:6px}

@@ -1202,12 +1202,15 @@
     ligarPedidos(box); ligarTermos();
   }
   const topoIg = (tit, volta = '#igreja') => `<div class="pg-topo"><a class="voltar" href="${volta}" aria-label="Voltar">${IC.volta}</a><span class="onde">${esc(tit)}</span><span style="width:44px"></span></div>`;
+  let cargosCache = null;
   async function recadosTela() {
     if (recados === null) await carregarIgrejaVida();
+    if (cargosCache === null && (recados || []).some(r => r.publico === 'cargo')) { const { data } = await sb.from('cargos').select('id,nome'); cargosCache = new Map((data || []).map(c => [c.id, c.nome])); }
+    const alvo = r => r.publico === 'pessoa' ? `<span class="rc-alvo">✉️ ${r.para_membro === membro.id ? 'Só para você' : 'Individual'}</span>` : r.publico === 'cargo' ? `<span class="rc-alvo">👔 ${esc((cargosCache && cargosCache.get(r.cargo_id)) || 'Cargo')}</span>` : '';
     const novos = new Set(naoLidos().map(r => r.id));
     app.innerHTML = topoIg('Recados') + `<h1>📣 Recados</h1>${(recados || []).length ? (recados || []).map(r => `<article class="card recado${novos.has(r.id) ? ' novo' : ''}">
       <small class="mut">${novos.has(r.id) ? '<b class="rc-novo">NOVO</b> · ' : ''}${esc(r.autor_nome)} · ${new Date(r.publicar_em).toLocaleString('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>
-      <h3>${esc(r.titulo)}</h3>${r.texto ? `<p style="white-space:pre-wrap">${esc(r.texto)}</p>` : ''}${htmlAnexos(r)}<div data-rlk="${r.id}"></div></article>`).join('') : '<p class="mut">Nenhum recado por enquanto.</p>'}`;
+      <h3>${esc(r.titulo)}${alvo(r)}</h3>${r.texto ? `<p style="white-space:pre-wrap">${esc(r.texto)}</p>` : ''}${htmlAnexos(r)}<div data-rlk="${r.id}"></div></article>`).join('') : '<p class="mut">Nenhum recado por enquanto.</p>'}`;
     ligarAnexos(app);
     const ids = (recados || []).map(r => r.id);
     if (ids.length) sb.from('links').select('*').eq('origem', 'recado').in('origem_id', ids).order('criado_em').then(({ data }) => { (data || []).forEach(l => { const el = app.querySelector(`[data-rlk="${l.origem_id}"]`); if (el) el.insertAdjacentHTML('beforeend', BS.cartaoLink(l)); }); BS.ligarYouTube(app); });
@@ -1255,7 +1258,7 @@
   async function alertasTela() {
     app.innerHTML = '<h1>🔔 Alertas</h1><p class="mut">Carregando…</p>';
     const { data, error } = await sb.from('alertas').select('*').order('criado_em', { ascending: false }).limit(300);
-    if (error) { app.innerHTML = '<h1>🔔 Alertas</h1><p class="mut">Disponível em breve.</p>'; return; }
+    if (error) { app.innerHTML = `<h1>🔔 Alertas</h1><p class="mut">${navigator.onLine === false || /fetch|network|Failed/i.test(error.message || '') ? '📡 Sem internet. Conecte-se e toque em tentar de novo.' : 'Não foi possível carregar os alertas agora.'}</p><button class="btn" id="alDeNovo">🔄 Tentar de novo</button>`; $('alDeNovo').onclick = alertasTela; return; }
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0); const sem = new Date(hoje - 6 * 864e5);
     const novos = data.filter(a => !a.lido), lidos = data.filter(a => a.lido);
     const grupo = (t, l) => l.length ? `<h3 style="margin:16px 0 8px">${t}</h3>${l.map(item).join('')}` : '';
