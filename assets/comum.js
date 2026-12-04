@@ -229,6 +229,52 @@
     laco();
     return () => { parar = true; st.getTracks().forEach(t => t.stop()); caixa.innerHTML = ''; };
   }
+  // ---------- links (YouTube, livros, estudos…) ----------
+  const TIPOS_LINK = { video: '🎬 Pregação / vídeo', livro: '📚 Livro', estudo: '📖 Estudo', louvor: '🎵 Louvor', outro: '🔗 Outro' };
+  const ytId = u => { const m = String(u || '').match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/); return m ? m[1] : null; };
+  const dominio = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+  const urlOk = u => /^https:\/\/[^\s<>"']+$/.test(u || '') && u.length <= 500 && !!dominio(u);
+  const tipoSugerido = u => ytId(u) || /vimeo\.com/.test(u) ? 'video' : /spotify|deezer|music\.youtube|soundcloud/.test(u) ? 'louvor'
+    : /\.pdf($|\?)|amazon\.|livraria|editora|books\.google|estantevirtual|mundocristao|thomasnelson|vidanova|cpad|ultimato|fiel/i.test(u) ? 'livro' : 'outro';
+  // linhas para colar links (título + endereço + tipo)
+  const linhaLink = (l = {}) => `<div class="grade lk-l" style="align-items:end;margin-bottom:6px"><div><input class="lk-u" inputmode="url" placeholder="https://… (YouTube, livro, site)" maxlength="500" value="${esc(l.url || '')}"></div>
+    <div><input class="lk-t" placeholder="Título (ex.: Pregação: O Bom Pastor)" maxlength="160" value="${esc(l.titulo || '')}"></div>
+    <div class="linha-acoes" style="flex-wrap:nowrap"><select class="lk-tp" aria-label="Tipo">${Object.entries(TIPOS_LINK).map(([k, t]) => `<option value="${k}" ${(l.tipo || 'outro') === k ? 'selected' : ''}>${t}</option>`).join('')}</select><button type="button" class="btn peq lk-x" aria-label="Tirar link">✕</button></div></div>`;
+  const camposLinks = (id, lista = [], max = 5) => `<div id="${id}" data-max="${max}"><label>🔗 Links (opcional)</label><div class="lk-ls">${(lista.length ? lista : []).map(linhaLink).join('')}</div>
+    <button type="button" class="btn peq lk-mais">+ Adicionar link</button><small class="mut" style="display:block;margin-top:4px">Pregação no YouTube, onde conseguir um livro, um site… O link também entra na 📚 Biblioteca.</small></div>`;
+  function ligarLinks(id) {
+    const box = document.getElementById(id); if (!box) return;
+    const lig = () => box.querySelectorAll('.lk-l').forEach(l => { l.querySelector('.lk-x').onclick = () => l.remove();
+      l.querySelector('.lk-u').onchange = e => { const u = e.target.value.trim(), tp = l.querySelector('.lk-tp'); if (u && tp.value === 'outro') tp.value = tipoSugerido(u); }; });
+    box.querySelector('.lk-mais').onclick = () => { if (box.querySelectorAll('.lk-l').length >= +box.dataset.max) return alert('No máximo ' + box.dataset.max + ' links.'); box.querySelector('.lk-ls').insertAdjacentHTML('beforeend', linhaLink()); lig(); };
+    lig();
+  }
+  // devolve os links preenchidos ou lança erro com a mensagem
+  function lerLinks(id) {
+    const box = document.getElementById(id); if (!box) return [];
+    return [...box.querySelectorAll('.lk-l')].map(l => ({ url: l.querySelector('.lk-u').value.trim(), titulo: l.querySelector('.lk-t').value.trim(), tipo: l.querySelector('.lk-tp').value })).filter(l => l.url || l.titulo).map(l => {
+      if (!urlOk(l.url)) throw new Error('Link inválido: ' + (l.url || '(vazio)') + '. Use o endereço completo começando com https://');
+      if (l.titulo.length < 2) l.titulo = dominio(l.url);
+      return l; });
+  }
+  // cartão do link: YouTube mostra a miniatura e toca dentro do app; os outros mostram o site de destino
+  const cartaoLink = (l, extra = '') => { const y = ytId(l.url);
+    return y ? `<div class="lk-card"><button type="button" class="lk-yt" data-yt="${y}" aria-label="Tocar: ${esc(l.titulo)}"><img src="https://i.ytimg.com/vi/${y}/mqdefault.jpg" alt="" loading="lazy"><span class="lk-play">▶</span></button>
+      <div class="lk-info"><b>${esc(l.titulo)}</b>${l.autor ? `<small>${esc(l.autor)}</small>` : ''}<small>youtube.com${extra ? ' · ' + extra : ''}</small><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" class="lk-ab">Abrir no YouTube ↗</a></div></div>`
+      : `<a class="lk-card" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer"><span class="lk-ico">${(TIPOS_LINK[l.tipo] || '🔗').split(' ')[0]}</span><span class="lk-info"><b>${esc(l.titulo)}</b>${l.autor ? `<small>${esc(l.autor)}</small>` : ''}<small>${esc(dominio(l.url))} ↗${extra ? ' · ' + extra : ''}</small></span></a>`; };
+  function ligarYouTube(raiz) {
+    raiz.querySelectorAll('[data-yt]').forEach(b => b.onclick = () => { const f = document.createElement('div'); f.className = 'lk-video';
+      f.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${b.dataset.yt}?autoplay=1&rel=0" title="Vídeo" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe>`;
+      b.replaceWith(f); });
+  }
+  // grava os links de uma origem (apaga os antigos daquela origem e insere os novos)
+  async function salvarLinks(lista, base) {
+    if (base.origem_id) await sb.from('links').delete().eq('origem', base.origem).eq('origem_id', base.origem_id);
+    if (!lista.length) return null;
+    const { error } = await sb.from('links').insert(lista.map(l => ({ ...base, url: l.url, titulo: l.titulo.slice(0, 160), tipo: l.tipo || tipoSugerido(l.url) })));
+    return error;
+  }
+
   // CEP → endereço (ViaCEP, gratuito)
   async function buscarCep(cep) {
     const c = String(cep || '').replace(/\D/g, ''); if (c.length !== 8) return null;
@@ -312,5 +358,5 @@
     return conteudo;
   }
 
-  window.BS = { sb, VERSAO, registrarErro, urlDe, carregarScript, qrSvg, lerQR, buscarCep, campoFoto, ligarCampoFoto, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, diasDesde, quando, mudarFonte, mudarTema, CORES_IGREJA, aplicarCorIgreja, redimensionar, urlArquivo, esquecerUrl, enviarImagem, carregarConteudo, carregarArquivo, montarAlias, lembrar, setLembrar };
+  window.BS = { sb, VERSAO, registrarErro, TIPOS_LINK, ytId, dominio, urlOk, tipoSugerido, camposLinks, ligarLinks, lerLinks, cartaoLink, ligarYouTube, salvarLinks, urlDe, carregarScript, qrSvg, lerQR, buscarCep, campoFoto, ligarCampoFoto, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, diasDesde, quando, mudarFonte, mudarTema, CORES_IGREJA, aplicarCorIgreja, redimensionar, urlArquivo, esquecerUrl, enviarImagem, carregarConteudo, carregarArquivo, montarAlias, lembrar, setLembrar };
 })();

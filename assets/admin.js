@@ -19,7 +19,7 @@
     ['oracao', 'Pedidos de oração', 'Ver e cuidar dos pedidos.', true], ['testemunhos', 'Testemunhos', 'Aprovar e publicar testemunhos.', true],
     ['celulas', 'Todas as células', 'Criar células, escolher líderes e acompanhar todas (o líder de célula já cuida da sua sem precisar disto).', true], ['discipulado', 'Todo o discipulado e a integração', 'Formar duplas de discipulado, ver todas e definir as etapas da integração (cada líder já cuida dos seus).', true],
     ['eventos', 'Eventos e inscrições', 'Criar formulários de inscrição por link (Encontro com Deus, conferências…), ver inscritos, crachás e check-in.', true], ['eventos_caixa', 'Caixa dos eventos', 'Pagamentos, parcelas e despesas.'],
-    ['eventos_saude', 'Saúde nos eventos', 'Ver fichas médicas e alergias dos inscritos.', true], ['infantil', 'Ministério Infantil', 'Crianças, turmas, cronograma dos cultos e check-in pelo QR (Modo sala).', true], ['checkin', 'Check-in', 'Recepção dos eventos.'],
+    ['eventos_saude', 'Saúde nos eventos', 'Ver fichas médicas e alergias dos inscritos.', true], ['infantil', 'Ministério Infantil', 'Crianças, turmas, cronograma dos cultos e check-in pelo QR (Modo sala).', true], ['biblioteca', 'Biblioteca', 'Organizar os links de pregações, livros e estudos da igreja.', true], ['checkin', 'Check-in', 'Recepção dos eventos.'],
     ['departamentos', 'Departamentos', 'Cronogramas e escalas.'], ['financeiro', 'Financeiro', 'Entradas e saídas da igreja.'], ['relatorios', 'Relatórios', 'Números e acompanhamento.']
   ];
   const nomeModulo = k => (MODULOS.find(m => m[0] === k) || [k, k])[1];
@@ -32,7 +32,7 @@
 
   // ---------- planos da igreja (criados pelo pastor/admin) ----------
   let planosAdm = [], plEdit = null;
-  const nomeIt = it => it.t === 'x' ? '📄 ' + (it.n || 'Leitura') : it.t === 'p' ? (C.paginas[it.v] ? '📄 ' + C.paginas[it.v].titulo : '⚠️ página removida') : '📖 ' + BS_BIBLIA.nomeCap(it.v);
+  const nomeIt = it => it.t === 'l' ? (BS.ytId(it.v) ? '🎬 ' : '🔗 ') + (it.n || it.v) : it.t === 'x' ? '📄 ' + (it.n || 'Leitura') : it.t === 'p' ? (C.paginas[it.v] ? '📄 ' + C.paginas[it.v].titulo : '⚠️ página removida') : '📖 ' + BS_BIBLIA.nomeCap(it.v);
   async function telaPlanos() {
     const box = $('planosAdm');
     const { data, error } = await sb.from('planos').select('*').order('criado_em');
@@ -65,6 +65,8 @@
         <label for="plRef">Adicionar capítulos da Bíblia</label>
         <div class="linha-acoes"><input id="plRef" placeholder="Ex.: João 3; Salmos 1-10; Rute" style="flex:1"><button class="btn" id="plAddRef">Adicionar</button></div>
         <div class="estado" id="plRefEst"></div>
+        <label for="plLkU">Adicionar vídeo ou link (pregação do YouTube, leitura em site oficial…)</label>
+        <div class="linha-acoes"><input id="plLkU" inputmode="url" placeholder="https://…" style="flex:2"><input id="plLkT" placeholder="Título" maxlength="160" style="flex:2"><button class="btn" id="plAddLk">Adicionar</button></div>
         <div class="lista" style="margin-top:10px">${P.itens.map((it, i) => `<div class="item" style="cursor:default"><span class="dot">${i + 1}</span><span style="flex:1">${esc(nomeIt(it))}</span>
           <button class="btn peq" data-up="${i}" aria-label="Subir">↑</button><button class="btn peq" data-dn="${i}" aria-label="Descer">↓</button><button class="btn peq" data-rm="${i}" aria-label="Remover">✕</button></div>`).join('')}</div>
         ${P.itens.length ? `<p class="mut">≈ ${Math.max(1, Math.ceil(P.itens.length / (P.dias || 1)))} leitura(s) por dia.</p>` : ''}
@@ -80,6 +82,8 @@
       if (!r.caps.length) { $('plRefEst').textContent = msg; return; }
       r.caps.forEach(v => P.itens.push({ t: 'c', v })); redesenhar(); if (msg) $('plRefEst').textContent = msg;
     };
+    $('plAddLk').onclick = () => { const u = $('plLkU').value.trim(), t = $('plLkT').value.trim(); if (!BS.urlOk(u)) return ($('plRefEst').textContent = 'Link inválido: use o endereço completo começando com https://');
+      P.itens.push({ t: 'l', v: u, n: (t || BS.dominio(u)).slice(0, 160) }); redesenhar(); };
     box.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { P.itens.splice(+b.dataset.rm, 1); redesenhar(); });
     box.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { const i = +b.dataset.up; if (i > 0) [P.itens[i - 1], P.itens[i]] = [P.itens[i], P.itens[i - 1]]; redesenhar(); });
     box.querySelectorAll('[data-dn]').forEach(b => b.onclick = () => { const i = +b.dataset.dn; if (i < P.itens.length - 1) [P.itens[i + 1], P.itens[i]] = [P.itens[i], P.itens[i + 1]]; redesenhar(); });
@@ -547,6 +551,7 @@
     const pintar = () => { $('ptDias').innerHTML = dias.length ? `<h2>${dias.length} dias</h2><p class="mut">Revise os títulos e os textos. Você pode juntar ou apagar dias.</p>
       ${dias.map((d, i) => `<div class="card" style="margin-bottom:10px"><div class="linha-acoes"><b style="min-width:3em">Dia ${i + 1}</b><input data-dt="${i}" maxlength="160" value="${esc(d.titulo)}" style="flex:1">${i ? `<button class="btn peq" data-jn="${i}" title="Juntar com o dia anterior">⤴ Juntar</button>` : ''}<button class="btn peq" data-dx="${i}">✕</button></div>
         <details><summary class="mut" style="cursor:pointer;margin-top:6px">${esc(d.texto.slice(0, 120))}… (${d.texto.length} letras)</summary><textarea data-dd="${i}" style="min-height:160px;margin-top:6px">${esc(d.texto)}</textarea></details></div>`).join('')}
+      <label class="perm"><input type="checkbox" id="ptDir"><span><b>Este material é próprio, de domínio público ou temos autorização para usar.</b><small>Se for gratuito em outro site, prefira montar o plano com o link.</small></span></label>
       <div class="grade" style="align-items:end"><div><label for="ptDu">Duração do plano (dias)</label><input id="ptDu" type="number" min="1" max="730" value="${dias.length}"></div><div><label class="perm"><input type="checkbox" id="ptPub"><span>Publicar agora</span></label></div><div><button class="btn pri" id="ptSalvar">Salvar plano</button></div></div><p class="erro" id="ptErro"></p>` : '';
       $('ptDias').querySelectorAll('[data-dt]').forEach(el => el.oninput = () => { dias[+el.dataset.dt].titulo = el.value; });
       $('ptDias').querySelectorAll('[data-dd]').forEach(el => el.oninput = () => { dias[+el.dataset.dd].texto = el.value; });
@@ -561,6 +566,7 @@
     async function salvar() {
       const tit = $('ptT').value.trim(); if (tit.length < 2) return ($('ptErro').textContent = 'Dê um título ao plano.');
       if (dias.some(d => !d.titulo.trim())) return ($('ptErro').textContent = 'Todo dia precisa de um título.');
+      if (!$('ptDir').checked) return ($('ptErro').textContent = 'Confirme que a igreja pode usar este material.');
       $('ptSalvar').disabled = true;
       const { data: pl, error } = await sb.from('planos').insert({ igreja_id: eu.igreja_id, titulo: tit, descricao: 'Plano de leitura em ' + dias.length + ' dias.', dias: Math.min(730, Math.max(1, +$('ptDu').value || dias.length)), itens: [], publicado: false }).select('id').single();
       if (error) { $('ptSalvar').disabled = false; return ($('ptErro').textContent = error.message); }
@@ -569,6 +575,39 @@
       await sb.from('planos').update({ itens: dias.map((d, i) => ({ t: 'x', v: pl.id + ':' + (i + 1), n: d.titulo.trim().slice(0, 160) })), publicado: $('ptPub').checked }).eq('id', pl.id);
       alertaRapido('Plano criado ✓'); telaPlanos();
     }
+  }
+
+  // ---------- 📚 Biblioteca (painel): todos os links, adicionar, editar, ocultar ----------
+  let bibF = '';
+  async function telaBiblioteca() {
+    const box = $('bibAdm');
+    const { data, error } = await sb.from('links').select('*').order('criado_em', { ascending: false }).limit(800);
+    if (error) { box.innerHTML = '<h1>📚 Biblioteca</h1><p class="erro">Rode o arquivo supabase/25_links.sql no Supabase.</p>'; return; }
+    const ORI = { biblioteca: 'Biblioteca', recado: 'Recado', celula: 'Célula', discipulado: 'Discipulado' };
+    const lista = (data || []).filter(l => !bibF || l.tipo === bibF);
+    box.innerHTML = `<h1>📚 Biblioteca</h1><p class="mut">Todos os links publicados na igreja ficam aqui, separados por tipo. Os membros veem no app em Mais → Biblioteca (os da célula e do discipulado só quem participa).</p>
+      <form id="fBib" class="card"><b>Adicionar à biblioteca</b><div class="grade"><div><label for="bbU">Link</label><input id="bbU" inputmode="url" maxlength="500" placeholder="https://…" required></div><div><label for="bbT">Título</label><input id="bbT" maxlength="160" required></div>
+        <div><label for="bbTp">Tipo</label><select id="bbTp">${Object.entries(BS.TIPOS_LINK).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></div></div>
+        <div class="grade"><div><label for="bbA">Autor / pregador (opcional)</label><input id="bbA" maxlength="120"></div><div><label for="bbD">Por que indicamos (opcional)</label><input id="bbD" maxlength="500"></div>${selUnid('bbUn', unidGestor() || '', true)}</div>
+        <p class="erro" id="bbErro"></p><button class="btn pri">Adicionar</button></form>
+      <div class="linha-acoes" style="margin:12px 0"><select id="bbF"><option value="">Todos os tipos (${(data || []).length})</option>${Object.entries(BS.TIPOS_LINK).map(([k, t]) => `<option value="${k}" ${bibF === k ? 'selected' : ''}>${t} (${(data || []).filter(l => l.tipo === k).length})</option>`).join('')}</select></div>
+      <div>${lista.map(l => `<div class="card" style="margin-bottom:8px;${l.oculto ? 'opacity:.55' : ''}">${BS.cartaoLink(l, (l.celula_id ? 'Célula' : l.discipulado_id ? 'Discipulado' : ORI[l.origem]) + ' · ' + dataBR(l.criado_em.slice(0, 10)))}
+        <div class="linha-acoes"><button class="btn peq" data-be="${l.id}">✏️ Editar</button><button class="btn peq" data-bo="${l.id}" data-v="${l.oculto ? 0 : 1}">${l.oculto ? 'Mostrar' : 'Ocultar'}</button><button class="btn peq" data-bx="${l.id}">Remover</button>${l.oculto ? ' <span class="pill">oculto</span>' : ''}</div></div>`).join('') || '<p class="mut">Nenhum link ainda.</p>'}</div>`;
+    BS.ligarYouTube(box);
+    $('bbU').onchange = () => { const u = $('bbU').value.trim(); if (u) $('bbTp').value = BS.tipoSugerido(u); };
+    $('bbF').onchange = e => { bibF = e.target.value; telaBiblioteca(); };
+    $('fBib').onsubmit = async e => { e.preventDefault(); const u = $('bbU').value.trim(); if (!BS.urlOk(u)) return ($('bbErro').textContent = 'Link inválido: use o endereço completo começando com https://');
+      const { error: er } = await sb.from('links').insert({ igreja_id: eu.igreja_id, url: u, titulo: $('bbT').value.trim(), tipo: $('bbTp').value, autor: $('bbA').value.trim(), descricao: $('bbD').value.trim(), origem: 'biblioteca', unidade_id: $('bbUn') ? $('bbUn').value || null : null });
+      if (er) return ($('bbErro').textContent = er.message); alertaRapido('Adicionado ✓'); telaBiblioteca(); };
+    box.querySelectorAll('[data-bo]').forEach(b => b.onclick = async () => { const { error: er } = await sb.from('links').update({ oculto: b.dataset.v === '1' }).eq('id', b.dataset.bo); if (er) return alert(er.message); telaBiblioteca(); });
+    box.querySelectorAll('[data-bx]').forEach(b => b.onclick = async () => { if (!confirm('Remover este link da Biblioteca e de onde ele foi publicado?')) return; const { error: er } = await sb.from('links').delete().eq('id', b.dataset.bx); if (er) return alert(er.message); telaBiblioteca(); });
+    box.querySelectorAll('[data-be]').forEach(b => b.onclick = () => { const l = data.find(x => x.id === b.dataset.be);
+      abrirModal(`<h2 style="margin-top:0">✏️ Link</h2><label for="beU">Link</label><input id="beU" maxlength="500" value="${esc(l.url)}"><label for="beT">Título</label><input id="beT" maxlength="160" value="${esc(l.titulo)}">
+        <div class="grade"><div><label for="beTp">Tipo</label><select id="beTp">${Object.entries(BS.TIPOS_LINK).map(([k, t]) => `<option value="${k}" ${l.tipo === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div><div><label for="beA">Autor / pregador</label><input id="beA" maxlength="120" value="${esc(l.autor)}"></div></div>
+        <label for="beD">Por que indicamos</label><input id="beD" maxlength="500" value="${esc(l.descricao)}"><p class="erro" id="beErro"></p><div class="linha-acoes"><button class="btn pri" id="beOk">Salvar</button><button class="btn" data-fechar>Cancelar</button></div>`);
+      $('beOk').onclick = async () => { const u = $('beU').value.trim(); if (!BS.urlOk(u)) return ($('beErro').textContent = 'Link inválido.');
+        const { error: er } = await sb.from('links').update({ url: u, titulo: $('beT').value.trim(), tipo: $('beTp').value, autor: $('beA').value.trim(), descricao: $('beD').value.trim() }).eq('id', l.id);
+        if (er) return ($('beErro').textContent = er.message); fecharModal(); telaBiblioteca(); }; });
   }
 
   // ---------- 🚨 Erros (plataforma: todas as igrejas) · 🩺 Saúde (admin: só a igreja dele) ----------
@@ -675,8 +714,10 @@
   const hzTxt = hs => { const por = {}; (hs || []).forEach(h => (por[h.d] ||= []).push(h.h)); return Object.keys(por).map(Number).sort((a, b2) => a - b2).map(d => DIAS[d] + ' ' + por[d].sort().join(' e ')).join(' · '); };
   const periodo = (i, f) => i || f ? (i ? 'de ' + dataBR(i) : '') + (f ? (i ? ' ' : '') + 'até ' + dataBR(f) : '') : '';
 
+  let recLinks = [];
   async function telaRecados() {
     const box = $('recadosAdm');
+    recLinks = recEdit ? ((await sb.from('links').select('url,titulo,tipo').eq('origem', 'recado').eq('origem_id', recEdit)).data || []) : [];
     const { data, error } = await sb.from('recados').select('*').order('publicar_em', { ascending: false }).limit(60);
     if (error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(error.message)}. Rode o arquivo supabase/14_comunicacao.sql.</p>`; return; }
     const meus = (data || []).filter(r => souAdmin || r.autor_id === eu.id), agora = Date.now();
@@ -691,6 +732,8 @@
         <div><label for="rcV">Fica no ar</label><select id="rcV"><option value="">Até eu apagar</option>${[[1, '1 dia'], [3, '3 dias'], [7, '7 dias'], [15, '15 dias'], [30, '30 dias']].map(([v, t]) => `<option value="${v}" ${(ed ? diasV === v : v === 7) ? 'selected' : ''}>${t}</option>`).join('')}${ed && diasV && ![1, 3, 7, 15, 30].includes(diasV) ? `<option value="${diasV}" selected>${diasV} dias</option>` : ''}</select></div></div>
         <div class="grade"><div><label for="rcAl">Fica na central de alertas por</label><select id="rcAl">${[7, 15, 30, 60, 90].map(d => `<option value="${d}" ${(ed ? ed.alerta_dias : igCfg.alerta_dias || 30) === d ? 'selected' : ''}>${d} dias</option>`).join('')}</select></div>
           <div><label for="rcArq">📎 Anexar fotos ou PDF (até 6)</label><input id="rcArq" type="file" multiple accept="image/*,application/pdf"></div></div>
+        <label class="perm oculto" id="rcDirBox"><input type="checkbox" id="rcDir"><span><b>Este material é próprio, de domínio público ou temos autorização para usar.</b><small>Se ele é gratuito em outro site, prefira colar o link abaixo em vez de anexar.</small></span></label>
+        ${BS.camposLinks('rcLk', recLinks, 5)}
         ${ed && (ed.anexos || []).length ? `<div class="anexos">${ed.anexos.map((a, i) => `<span class="anexo">${/pdf/.test(a.tipo) ? '📄' : '🖼️'} ${esc(a.nome)} <button type="button" class="btn peq" data-anx="${i}">✕</button></span>`).join('')}</div>` : ''}
         <p class="mut" style="font-size:13px;margin:4px 0">Fotos são reduzidas antes de enviar; PDF até 5 MB. Os anexos são apagados ${igCfg.anexo_dias || 15} dias depois que o recado sai do ar (sem prazo: ${30 + (igCfg.anexo_dias || 15)} dias após publicar), para não pesar no armazenamento.</p>
         <p class="erro" id="rcErro"></p><div class="linha-acoes"><button class="btn pri">${ed ? 'Salvar alterações' : 'Enviar recado'}</button>${ed ? '<button type="button" class="btn" id="rcCanc">Cancelar</button>' : ''}</div></form>
@@ -698,6 +741,7 @@
         const st = pub > agora ? `<span class="pill pend">agendado · ${esc(dataHora(r.publicar_em))}</span>` : exp ? '<span class="pill">expirado</span>' : '<span class="pill ok">no ar</span>';
         return `<div class="item" style="cursor:default;align-items:flex-start"><span style="flex:1"><b>${esc(r.titulo)}</b> ${st}<br><span class="mut">${r.publico === 'igreja' ? (r.unidade_id ? esc(nomeUnid(r.unidade_id)) : 'Toda a igreja') : 'Liderados'} · ${esc(r.autor_nome)} · ${esc(dataHora(r.publicar_em))}${r.expira_em ? ' até ' + esc(dataHora(r.expira_em)) : ''}</span>${r.texto ? `<br><span style="white-space:pre-wrap">${esc(r.texto)}</span>` : ''}${(r.anexos || []).length ? `<br><span class="mut">📎 ${r.anexos.length} anexo(s) · apagados em ${r.anexos_ate ? dataBR(r.anexos_ate) : '—'}</span>` : r.anexos_removidos ? '<br><span class="mut">📎 anexos já removidos</span>' : ''}<br><span class="mut" data-vis="${r.id}"></span></span>
           <button class="btn peq" data-vistos="${r.id}">👁 Vistos</button><button class="btn peq" data-ed="${r.id}">✏️ Editar</button><button class="btn peq" data-apagar="${r.id}">Apagar</button></div>`; }).join('') || '<p class="mut">Nenhum recado ainda.</p>'}</div>`;
+    BS.ligarLinks('rcLk'); $('rcArq').onchange = () => $('rcDirBox').classList.toggle('oculto', !$('rcArq').files.length);
     const togU = () => { const u = $('rcUBox'); if (u) u.classList.toggle('oculto', $('rcP').value !== 'igreja'); }; $('rcP').onchange = togU; togU();
     if ($('rcCanc')) $('rcCanc').onclick = () => { recEdit = null; telaRecados(); };
     $('fRec').onsubmit = async e => {
@@ -706,6 +750,8 @@
         publicar_em: q.toISOString(), expira_em: v ? new Date(q.getTime() + v * 864e5).toISOString() : null };
       if (unidades.length) rec.unidade_id = pubIg && $('rcU') ? $('rcU').value || null : null;
       rec.alerta_dias = +$('rcAl').value;
+      let lks; try { lks = BS.lerLinks('rcLk'); } catch (err) { $('rcErro').textContent = err.message; return; }
+      if ($('rcArq').files.length && !$('rcDir').checked) { $('rcErro').textContent = 'Confirme que a igreja pode usar o material anexado (ou cole o link).'; return; }
       const arqs = [...$('rcArq').files], ja = ed ? ed.anexos || [] : [];
       if (arqs.length + ja.length > 6) { $('rcErro').textContent = 'No máximo 6 anexos por recado.'; return; }
       if (arqs.some(f => f.type === 'application/pdf' && f.size > 5242880)) { $('rcErro').textContent = 'Cada PDF pode ter no máximo 5 MB.'; return; }
@@ -713,6 +759,8 @@
       const r1 = ed ? await sb.from('recados').update(rec).eq('id', ed.id).select('id').single() : await sb.from('recados').insert({ ...rec, igreja_id: eu.igreja_id, autor_id: eu.id, autor_nome: eu.nome }).select('id').single();
       const er = r1.error;
       if (er) { e.submitter && (e.submitter.disabled = false); $('rcErro').textContent = 'Não foi possível salvar: ' + er.message; return; }
+      const eL = await BS.salvarLinks(lks, { igreja_id: eu.igreja_id, origem: 'recado', origem_id: r1.data.id, unidade_id: rec.publico === 'igreja' ? rec.unidade_id || null : null, so_liderados_de: rec.publico === 'liderados' ? eu.id : null });
+      if (eL) $('rcErro').textContent = 'Recado salvo, mas os links falharam: ' + (/links/.test(eL.message) ? 'rode o 25_links.sql' : eL.message);
       if (arqs.length) {
         const novos = [];
         for (const f of arqs) {
@@ -758,6 +806,8 @@
         <div id="agSem" class="${unica ? 'oculto' : ''}">${hzHtml('agHs', ed && !unica ? agHorarios(ed) : [{ d: 0, h: '19:00' }])}
           <div class="grade"><div><label for="agI">Começa em</label><input id="agI" type="date" value="${ed ? ed.inicio || '' : hoje}"></div><div><label for="agF">Termina em (opcional)</label><input id="agF" type="date" value="${ed ? ed.fim || '' : ''}"></div></div></div>
         <div id="agUni" class="grade ${unica ? '' : 'oculto'}"><div><label for="agDt">Data</label><input id="agDt" type="date" value="${ed && ed.data ? ed.data : ''}"></div><div><label for="agH">Hora</label><input id="agH" type="time" value="${ed && ed.hora ? String(ed.hora).slice(0, 5) : '19:30'}"></div></div>
+        <div class="grade"><div><label for="agAV">🔴 Link da transmissão ao vivo (opcional)</label><input id="agAV" inputmode="url" maxlength="500" placeholder="https://youtube.com/…" value="${esc(ed ? ed.link_ao_vivo || '' : '')}"></div>
+          <div><label for="agMp">📍 Link do mapa (opcional)</label><input id="agMp" inputmode="url" maxlength="500" placeholder="https://maps.google.com/…" value="${esc(ed ? ed.link_mapa || '' : '')}"></div></div>
         <p class="erro" id="agErro"></p><div class="linha-acoes"><button class="btn pri">${ed ? 'Salvar alterações' : 'Adicionar'}</button>${ed ? '<button type="button" class="btn" id="agCanc">Cancelar</button>' : ''}</div></form>
       <div class="lista" style="margin-top:12px">${lista.map(a => { const acabou = a.fim && a.fim < hoje;
         return `<div class="item" style="cursor:default${a.ativo && !acabou ? '' : ';opacity:.55'}"><span style="flex:1"><b>${esc(a.titulo)}</b>${acabou ? ' <span class="pill">encerrado</span>' : ''}${unidades.length > 1 ? ` <span class="tag">${a.unidade_id ? esc(nomeUnid(a.unidade_id)) : 'Toda a igreja'}</span>` : ''}<br><span class="mut">${a.data ? new Date(a.data + 'T12:00').toLocaleDateString('pt-BR') + ' · ' + esc(String(a.hora).slice(0, 5)) : esc(hzTxt(agHorarios(a)))}${a.local ? ' · ' + esc(a.local) : ''}${a.lembrete_min ? ' · 🔔 ' + LEMB[a.lembrete_min] : ''}</span>${!a.data && (a.inicio || a.fim) ? `<br><span class="mut" style="font-size:13px">📆 ${esc(periodo(a.inicio, a.fim))}</span>` : ''}</span>
@@ -773,6 +823,7 @@
         if ($('agF').value && $('agI').value && $('agF').value < $('agI').value) return err('A data de fim precisa ser depois do início.');
         Object.assign(reg, { horarios: hs, data: null, dia_semana: hs[0].d, hora: hs[0].h, inicio: $('agI').value || null, fim: $('agF').value || null }); }
       delete reg.ultimo_aviso;
+      for (const [id, k] of [['agAV', 'link_ao_vivo'], ['agMp', 'link_mapa']]) { const v = $(id).value.trim(); if (v && !BS.urlOk(v)) return err('Link inválido: use o endereço completo começando com https://'); reg[k] = v || null; }
       const { error: er } = ed ? await sb.from('agenda').update(reg).eq('id', ed.id) : await sb.from('agenda').insert({ ...reg, igreja_id: eu.igreja_id });
       if (er) return err(/horarios|inicio|unidade/.test(er.message) ? 'Rode o arquivo supabase/20_unidades.sql no Supabase.' : er.message);
       alertaRapido(ed ? 'Agenda atualizada ✓' : 'Adicionado ✓'); agEdit = null; telaAgenda();
@@ -915,7 +966,7 @@
   }
 
   // ---------- 🤝 Discipulado 1 a 1 ----------
-  let discAberto = null, discForm = null, encEdit = null;
+  let discAberto = null, discForm = null, encEdit = null, encLinks = [], lksDisc = [];
   const hojeISO = () => { const h = new Date(); return h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0') + '-' + String(h.getDate()).padStart(2, '0'); };
   const opcoesEstudo = sel => (C.trilhas || []).map(t => `<optgroup label="${esc(t.titulo)}">${t.paginas.map(sl => `<option value="${esc(sl)}" ${sel === sl ? 'selected' : ''}>${esc(C.paginas[sl].titulo)}</option>`).join('')}</optgroup>`).join('');
   const FREQ = { semanal: 'toda semana', quinzenal: 'a cada 15 dias', mensal: '1 vez por mês' };
@@ -949,6 +1000,8 @@
     if (d) {
       const [eR, ntR] = await Promise.all([sb.from('discipulado_encontros').select('*').eq('discipulado_id', d.id).order('data', { ascending: false }), sb.from('discipulado_notas').select('encontro_id,texto')]);
       encs = eR.data || []; notas = new Map((ntR.data || []).map(n => [n.encontro_id, n.texto]));
+      const lkR = await sb.from('links').select('*').eq('discipulado_id', d.id); lksDisc = lkR.data || [];
+      encLinks = encEdit ? lksDisc.filter(l => l.origem_id === encEdit) : [];
       const meu = d.discipulador_id === eu.id, posso = meu || pode('discipulado'), ed = encEdit && encs.find(e => e.id === encEdit);
       const prog = d.total_encontros ? ` · encontro ${d.encontros} de ${d.total_encontros}` : '';
       det = `<section class="card" style="margin:12px 0;border-color:var(--az)"><div class="linha-acoes" style="justify-content:space-between"><h3 style="margin:0">${esc(d.discipulo)}</h3><div class="linha-acoes">${posso ? '<button class="btn peq" id="dcEdit">✏️ Editar</button>' : ''}<button class="btn peq" id="dcFecha">Fechar</button></div></div>
@@ -956,9 +1009,10 @@
         <p class="mut" style="margin-top:-6px">📅 ${esc(agendaTxt(d))}${d.lembrete_min && (d.horarios || []).length ? ' · aviso ' + esc(LEMB[d.lembrete_min] || '') : ''}</p>
         ${meu ? `<form id="fDcEnc" class="card" style="background:var(--bg)"><b>${ed ? '✏️ Editar encontro' : 'Registrar encontro'}</b><div class="grade"><div><label for="deD">Data</label><input id="deD" type="date" value="${ed ? ed.data : hojeISO()}"></div><div><label for="deT">Tema</label><input id="deT" maxlength="160" placeholder="Ex.: Oração, Mateus 6" value="${esc(ed ? ed.tema : '')}"></div></div>
           <label for="deC">Combinado (o discípulo vê no app)</label><textarea id="deC" maxlength="2000" style="min-height:60px" placeholder="Ex.: Ler Mateus 6 e orar 10 minutos por dia">${esc(ed ? ed.combinado : '')}</textarea>
+          ${BS.camposLinks('deLk', encLinks, 3)}
           <label for="deN">🔒 Anotação privada (só você vê)</label><textarea id="deN" maxlength="4000" style="min-height:60px">${esc(ed ? notas.get(ed.id) || '' : '')}</textarea>
           <div class="linha-acoes" style="margin-top:8px"><button class="btn pri">${ed ? 'Salvar alterações' : 'Salvar encontro'}</button>${ed ? '<button type="button" class="btn" id="deCanc">Cancelar</button>' : ''}</div></form>` : ''}
-        ${encs.map((e, i) => `<div class="item" style="cursor:default;align-items:flex-start"><span class="dot">${encs.length - i}</span><span style="flex:1"><b>${new Date(e.data + 'T12:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })}${e.tema ? ' · ' + esc(e.tema) : ''}</b>${e.combinado ? `<br>✅ ${esc(e.combinado)}` : ''}${notas.get(e.id) ? `<br><span class="mut">🔒 ${esc(notas.get(e.id))}</span>` : ''}</span>${meu ? `<button class="btn peq" data-ede="${e.id}" aria-label="Editar encontro">✏️</button><button class="btn peq" data-dele="${e.id}" aria-label="Apagar encontro">✕</button>` : ''}</div>`).join('') || '<p class="mut">Nenhum encontro registrado.</p>'}</section>`;
+        ${encs.map((e, i) => `<div class="item" style="cursor:default;align-items:flex-start"><span class="dot">${encs.length - i}</span><span style="flex:1"><b>${new Date(e.data + 'T12:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })}${e.tema ? ' · ' + esc(e.tema) : ''}</b>${e.combinado ? `<br>✅ ${esc(e.combinado)}` : ''}${notas.get(e.id) ? `<br><span class="mut">🔒 ${esc(notas.get(e.id))}</span>` : ''}${lksDisc.filter(l => l.origem_id === e.id).map(l => `<br><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.titulo)}</a>`).join('')}</span>${meu ? `<button class="btn peq" data-ede="${e.id}" aria-label="Editar encontro">✏️</button><button class="btn peq" data-dele="${e.id}" aria-label="Apagar encontro">✕</button>` : ''}</div>`).join('') || '<p class="mut">Nenhum encontro registrado.</p>'}</section>`;
     }
     box.innerHTML = `<h1>Discipulado 1 a 1</h1><p class="mut">Cada discipulador acompanha seus discípulos. O discípulo vê no app o discipulador, os horários e os combinados. A anotação 🔒 privada só quem escreveu vê.</p>
       ${det}
@@ -982,11 +1036,14 @@
       const { data: novo, error } = await sb.from('discipulados').insert({ igreja_id: eu.igreja_id, discipulador_id: $('dcA') ? $('dcA').value : eu.id, discipulo_id: $('dcB').value, estudo: $('dcE').value || null }).select('id').single();
       if (error) { $('dcErro').textContent = /um_ativo|duplicate/.test(error.message) ? 'Esta pessoa já tem um discipulado ativo.' : error.message; return; }
       alertaRapido('Discipulado criado ✓'); discAberto = novo.id; await telaDiscipulado(); const n = (await sb.rpc('painel_discipulados')).data || []; editarDiscipulado(n.find(x => x.id === novo.id), nomes); };
+    BS.ligarLinks('deLk');
     if ($('fDcEnc')) $('fDcEnc').onsubmit = async e => { e.preventDefault();
+      let lks; try { lks = BS.lerLinks('deLk'); } catch (err) { return alert(err.message); }
       const dados = { data: $('deD').value, tema: $('deT').value.trim(), combinado: $('deC').value.trim() }, nota = $('deN').value.trim();
       let id = encEdit;
       if (id) { const { error } = await sb.from('discipulado_encontros').update(dados).eq('id', id); if (error) return alert(error.message); }
       else { const { data: enc, error } = await sb.from('discipulado_encontros').insert({ ...dados, discipulado_id: discAberto, igreja_id: eu.igreja_id }).select('id').single(); if (error) return alert(error.message); id = enc.id; }
+      const eL = await BS.salvarLinks(lks, { igreja_id: eu.igreja_id, origem: 'discipulado', origem_id: id, discipulado_id: discAberto }); if (eL) alert('Os links não foram salvos: ' + eL.message);
       const tinha = notas.has(id);
       if (nota) { const { data: { session } } = await sb.auth.getSession(); await sb.from('discipulado_notas').upsert({ encontro_id: id, autor_user: session.user.id, texto: nota }, { onConflict: 'encontro_id' }); }
       else if (tinha) await sb.from('discipulado_notas').delete().eq('encontro_id', id);
@@ -1085,7 +1142,7 @@
     const bt = (k, t) => `<button class="btn ${aba === k ? 'pri' : ''}" data-aba="${k}">${t}</button>`;
     return `<div class="linha-acoes" style="margin-bottom:8px">
       ${bt('inicio', '🏠 Início')}${bt('membros', souAdmin || perms.has('membros') ? '👥 Membros' : '👥 Meus liderados')}${bt('recados', '📣 Recados')}${recursosOff.includes('celulas') ? '' : bt('celulas', '🏠 Células')}${recursosOff.includes('discipulado') ? '' : bt('discipulado', '🤝 Discipulado')}${recursosOff.includes('integracao') ? '' : bt('integracao', '🌱 Integração')}
-      ${pode('eventos') || pode('membros') ? bt('inscricoes', '📝 Inscrições') : ''}${pode('infantil') ? bt('infantil', '🧸 Infantil') : ''}${pode('agenda') ? bt('agenda', '📅 Agenda') : ''}${pode('oracao') ? bt('oracao', '🙏 Oração') : ''}${pode('testemunhos') ? bt('testemunhos', '✨ Testemunhos') : ''}
+      ${pode('eventos') || pode('membros') ? bt('inscricoes', '📝 Inscrições') : ''}${pode('infantil') ? bt('infantil', '🧸 Infantil') : ''}${pode('biblioteca') ? bt('biblioteca', '📚 Biblioteca') : ''}${pode('agenda') ? bt('agenda', '📅 Agenda') : ''}${pode('oracao') ? bt('oracao', '🙏 Oração') : ''}${pode('testemunhos') ? bt('testemunhos', '✨ Testemunhos') : ''}
       ${souAdmin ? bt('igreja', '⛪ Igreja') + bt('planos', '📖 Planos') : ''}
       ${souAdmin ? bt('saude', '🩺 Saúde') : ''}${souSuper ? bt('erros', '🚨 Erros') + bt('igrejas', '🏢 Igrejas') + bt('planosApp', '📱 Planos do app') + bt('conteudo', '📚 Conteúdo') : ''}</div>`;
   }
@@ -1108,6 +1165,7 @@
     if (aba === 'testemunhos') return tela('testAdm', telaTestemunhos);
     if (aba === 'igreja') { igEdit = null; app.innerHTML = abas() + '<div id="igrejaAdm"></div>'; ligarAbas(); telaIgreja(); return; }
     if (aba === 'inscricoes' && (pode('eventos') || pode('membros'))) { app.innerHTML = abas() + '<div id="inscAdm"></div>'; ligarAbas(); telaInscricoes(); return; }
+    if (aba === 'biblioteca' && pode('biblioteca')) { app.innerHTML = abas() + '<div id="bibAdm"></div>'; ligarAbas(); telaBiblioteca(); return; }
     if (aba === 'infantil' && pode('infantil')) { app.innerHTML = abas() + '<div id="infAdm"></div>'; ligarAbas(); telaInfantil(); return; }
     if (aba === 'saude' && souAdmin) { app.innerHTML = abas() + '<div id="errosAdm"></div>'; ligarAbas(); telaErros(false); return; }
     if (aba === 'erros' && souSuper) { app.innerHTML = abas() + '<div id="errosAdm"></div>'; ligarAbas(); telaErros(true); return; }

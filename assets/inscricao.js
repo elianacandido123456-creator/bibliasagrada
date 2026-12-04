@@ -4,10 +4,12 @@
   const q = new URLSearchParams(location.search), token = q.get('f'), codigo = q.get('c');
   const INFO = [['local', '📍 Local'], ['horario', '🗓️ Datas e horários'], ['saida', '🚌 Saída'], ['chegada', '🚌 Chegada / volta'], ['levar', '🎒 O que levar'], ['nao_levar', '🚫 O que NÃO levar'],
     ['valor', '💰 Valor'], ['pix', '💳 Como pagar'], ['avisos', '📣 Avisos']];
+  // links colados nas informações viram clicáveis (só https)
+  const linkar = t => esc(t).replace(/https:\/\/[^\s<>"']+/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
   const topo = (ig, cor, logo) => { if (cor) BS.aplicarCorIgreja(cor);
     const u = logo ? sb.storage.from('igrejas-publico').getPublicUrl(logo).data.publicUrl : '';
     return `<div class="conv-topo"><div class="igreja-logo peq">${u ? `<img src="${esc(u)}" alt="">` : '⛪'}</div><b>${esc(ig || '')}</b></div>`; };
-  const infoHtml = (info, dt) => { const l = INFO.filter(([k]) => info && info[k]); return l.length || dt ? `<div class="card info-ev" style="margin:12px 0">${dt ? `<p><b>📅 Data</b>${esc(new Date(dt + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</p>` : ''}${l.map(([k, t]) => `<p><b>${t}</b>${esc(info[k])}</p>`).join('')}</div>` : ''; };
+  const infoHtml = (info, dt) => { const l = INFO.filter(([k]) => info && info[k]); return l.length || dt ? `<div class="card info-ev" style="margin:12px 0">${dt ? `<p><b>📅 Data</b>${esc(new Date(dt + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</p>` : ''}${l.map(([k, t]) => `<p><b>${t}</b>${linkar(info[k])}</p>`).join('')}</div>` : ''; };
 
   async function participante() {
     const { data, error } = await sb.rpc('inscricao_publica', { p_codigo: codigo }); const x = data && data[0];
