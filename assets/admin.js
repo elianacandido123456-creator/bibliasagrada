@@ -17,7 +17,7 @@
     ['membros', 'Membros', 'Ver a lista e o progresso, cadastrar membros, gerar link de convite e mandar mensagens.', true],
     ['avisos', 'Recados para a igreja toda', 'Mandar recados para todos os membros (os próprios liderados todo líder já pode).', true], ['agenda', 'Agenda', 'Cultos e programações.', true],
     ['oracao', 'Pedidos de oração', 'Ver e cuidar dos pedidos.', true], ['testemunhos', 'Testemunhos', 'Aprovar e publicar testemunhos.', true],
-    ['celulas', 'Células', 'Células, presença e visitantes.'], ['discipulado', 'Discipulado', 'Acompanhamento 1 a 1 e integração.'],
+    ['celulas', 'Todas as células', 'Criar células, escolher líderes e acompanhar todas (o líder de célula já cuida da sua sem precisar disto).', true], ['discipulado', 'Discipulado', 'Acompanhamento 1 a 1 e integração.'],
     ['eventos', 'Eventos', 'Criar e organizar retiros, encontros e conferências.'], ['eventos_caixa', 'Caixa dos eventos', 'Pagamentos, parcelas e despesas.'],
     ['eventos_saude', 'Saúde nos eventos', 'Ver fichas médicas e alergias dos inscritos.'], ['checkin', 'Check-in', 'Recepção dos eventos.'],
     ['departamentos', 'Departamentos', 'Cronogramas e escalas.'], ['financeiro', 'Financeiro', 'Entradas e saídas da igreja.'], ['relatorios', 'Relatórios', 'Números e acompanhamento.']
@@ -356,6 +356,73 @@
     box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('Apagar este testemunho?')) return; const { error: er } = await sb.from('testemunhos').delete().eq('id', b.dataset.del); if (er) return alert(er.message); telaTestemunhos(); });
   }
 
+  // ---------- 🏠 Células: admin / permissão "celulas" veem todas; o líder vê as suas ----------
+  let celSel = null;
+  async function telaCelulas() {
+    const box = $('celulasAdm');
+    const [cR, pR, eR] = await Promise.all([sb.from('celulas').select('*').order('nome'), sb.rpc('membros_para_celula'), sb.from('celula_encontros').select('celula_id,data,presentes,visitantes').gte('data', new Date(Date.now() - 70 * 864e5).toISOString().slice(0, 10)).order('data', { ascending: false })]);
+    if (cR.error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(cR.error.message)}. Rode o arquivo supabase/17_celulas.sql.</p>`; return; }
+    const todas = cR.data || [], pessoas = pR.data || [], encs = eR.data || [];
+    const cels = pode('celulas') ? todas : todas.filter(c => c.lider_id === eu.id);
+    const nomeDe = id => (pessoas.find(p => p.id === id) || {}).nome || '—';
+    const lideres = pessoas.filter(p => p.papel === 'lider' || p.papel === 'admin');
+    if (celSel && !cels.some(c => c.id === celSel)) celSel = null;
+    const resumo = c => { const es = encs.filter(e => e.celula_id === c.id), mem = pessoas.filter(p => p.celula_id === c.id), ult4 = es.slice(0, 4);
+      const media = ult4.length && mem.length ? Math.round(ult4.reduce((a, e) => a + e.presentes.length, 0) / ult4.length / mem.length * 100) : null;
+      return { es, mem, media, vis: es.reduce((a, e) => a + (e.visitantes || []).length, 0) }; };
+    const formCel = c => `<form class="card" id="fCel" style="margin-top:12px"><h3 style="margin-top:0">${c ? 'Editar célula' : 'Nova célula'}</h3>
+      <div class="grade"><div><label for="ceN">Nome</label><input id="ceN" maxlength="80" required value="${esc(c ? c.nome : '')}" placeholder="Ex.: Célula Vida"></div>
+      <div><label for="ceL">Líder</label><select id="ceL" ${pode('celulas') ? '' : 'disabled'}><option value="">— escolher —</option>${lideres.map(p => `<option value="${p.id}" ${c && c.lider_id === p.id ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></div></div>
+      <div class="grade"><div><label for="ceA">Anfitrião (casa de quem)</label><input id="ceA" maxlength="80" value="${esc(c ? c.anfitriao : '')}"></div><div><label for="ceE">Endereço</label><input id="ceE" maxlength="200" value="${esc(c ? c.endereco : '')}"></div></div>
+      <div class="grade"><div><label for="ceD">Dia</label><select id="ceD"><option value="">—</option>${DIAS.map((d, i) => `<option value="${i}" ${c && c.dia_semana === i ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
+        <div><label for="ceH">Hora</label><input id="ceH" type="time" value="${esc(c && c.hora ? String(c.hora).slice(0, 5) : '20:00')}"></div>
+        <div><label for="ceLm">Lembrete no celular</label><select id="ceLm"><option value="">Sem lembrete</option>${Object.entries(LEMB).map(([k, t]) => `<option value="${k}" ${(c ? String(c.lembrete_min) === k : k === '60') ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
+      <label for="ceS">Estudo da semana</label><select id="ceS"><option value="">— nenhum —</option>${(C.trilhas || []).map(t => `<optgroup label="${esc(t.titulo)}">${t.paginas.map(sl => `<option value="${esc(sl)}" ${c && c.estudo_slug === sl ? 'selected' : ''}>${esc(C.paginas[sl].titulo)}</option>`).join('')}</optgroup>`).join('')}</select>
+      <p class="erro" id="ceErro"></p><div class="linha-acoes"><button class="btn pri">Salvar</button>${c ? '<button type="button" class="btn" id="ceCanc">Fechar</button>' : ''}${c && pode('celulas') ? '<button type="button" class="btn" id="ceDel">Excluir célula</button>' : ''}</div></form>`;
+    const c = cels.find(x => x.id === celSel);
+    let corpo = '';
+    if (c) {
+      const r = resumo(c), faltas = r.mem.filter(m => { const ult = r.es.slice(0, 3); return ult.length >= 2 && ult.filter(e => !e.presentes.includes(m.id)).length >= 2; });
+      const visit = r.es.flatMap(e => (e.visitantes || []).map(v => ({ ...v, data: e.data }))).slice(0, 15);
+      const msgVis = v => `Olá, ${String(v.nome).split(' ')[0]}! Foi muito bom ter você na ${c.nome}. Esperamos você de novo${c.dia_semana != null ? ' ' + DIAS[c.dia_semana].toLowerCase() : ''}! 🙏 ${eu.nome.split(' ')[0]} · ${nomeIgreja}`;
+      const msgFal = m => `Oi, ${m.nome.split(' ')[0]}! Sentimos sua falta na ${c.nome}. Está tudo bem? Estamos orando por você. 🙏 ${eu.nome.split(' ')[0]}`;
+      corpo = `<p><button class="btn peq" id="ceVolta">← Todas as células</button></p><h2>${esc(c.nome)}</h2>
+        <div class="resumo"><div class="card"><b>${r.mem.length}</b>membros</div><div class="card"><b>${r.media == null ? '—' : r.media + '%'}</b>presença (4 últimas)</div><div class="card"><b>${r.es.length}</b>encontros (10 sem.)</div><div class="card"><b>${r.vis}</b>visitantes (10 sem.)</div></div>
+        <section class="card" style="margin-top:12px"><h3 style="margin-top:0">💛 Radar de cuidado</h3>
+          ${faltas.length ? `<p><b>Faltaram 2 das 3 últimas</b></p><div class="linha-acoes">${faltas.map(m => m.telefone ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(m.telefone, msgFal(m)))}">💬 ${esc(m.nome.split(' ')[0])}</a>` : `<span class="pill">${esc(m.nome)}</span>`).join('')}</div>` : '<p class="mut">Ninguém com faltas seguidas. 🙌</p>'}
+          ${visit.length ? `<p style="margin-top:12px"><b>Visitantes recentes</b></p><div class="linha-acoes">${visit.map(v => v.telefone ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(String(v.telefone).replace(/\D/g, ''), msgVis(v)))}">💬 ${esc(v.nome)}</a>` : `<span class="pill">${esc(v.nome)}</span>`).join('')}</div>` : ''}</section>
+        <section class="card" style="margin-top:12px"><h3 style="margin-top:0">👥 Membros da célula</h3><input id="ceQ" placeholder="Filtrar por nome…" style="margin-bottom:8px">
+          <div class="perms" id="ceMem">${pessoas.map(p => { const outra = p.celula_id && p.celula_id !== c.id; const nomeOutra = outra ? (todas.find(x => x.id === p.celula_id) || {}).nome : '';
+            return `<label class="perm" data-nome="${esc(BS.norm(p.nome))}"><input type="checkbox" data-mem="${p.id}" ${p.celula_id === c.id ? 'checked' : ''} ${outra && !pode('celulas') ? 'disabled' : ''}><span><b>${esc(p.nome)}</b>${outra ? `<small>está na ${esc(nomeOutra || 'outra célula')}</small>` : ''}</span></label>`; }).join('')}</div></section>
+        <section class="card" style="margin-top:12px"><h3 style="margin-top:0">📋 Encontros</h3><p class="mut" style="font-size:13px">O líder registra a presença pelo app, no "Modo condução", em 1 minuto.</p>
+          ${r.es.length ? `<div class="lista">${r.es.map(e => `<div class="item" style="cursor:default"><span class="dot">${new Date(e.data + 'T12:00').getDate()}</span><span style="flex:1"><b>${new Date(e.data + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' })}</b><br><span class="mut">${e.presentes.length} presentes${(e.visitantes || []).length ? ' · ' + e.visitantes.length + ' visitante(s): ' + e.visitantes.map(v => esc(v.nome)).join(', ') : ''}</span></span></div>`).join('')}</div>` : '<p class="mut">Nenhum encontro registrado ainda.</p>'}</section>
+        ${formCel(c)}`;
+    } else {
+      corpo = `${cels.length ? `<div class="lista">${cels.map(x => { const r = resumo(x); return `<button class="item" data-cel="${x.id}"><span class="dot">🏠</span><span style="flex:1;text-align:left"><b>${esc(x.nome)}</b>${x.ativo ? '' : ' <span class="pill">pausada</span>'}<br><span class="mut">Líder: ${esc(nomeDe(x.lider_id))} · ${x.dia_semana != null ? DIAS[x.dia_semana] : 'dia a definir'}${x.hora ? ' ' + String(x.hora).slice(0, 5) : ''} · ${r.mem.length} membros · presença ${r.media == null ? '—' : r.media + '%'}</span></span><span aria-hidden="true">→</span></button>`; }).join('')}</div>`
+        : `<p class="mut">${pode('celulas') ? 'Nenhuma célula cadastrada ainda.' : 'Você ainda não é líder de uma célula. O administrador cadastra as células e define o líder.'}</p>`}
+        ${pode('celulas') ? formCel(null) : ''}`;
+    }
+    box.innerHTML = `<h1>Células</h1>${corpo}`;
+    box.querySelectorAll('[data-cel]').forEach(b => b.onclick = () => { celSel = b.dataset.cel; telaCelulas(); window.scrollTo(0, 0); });
+    if ($('ceVolta')) $('ceVolta').onclick = () => { celSel = null; telaCelulas(); };
+    if ($('ceCanc')) $('ceCanc').onclick = () => { celSel = null; telaCelulas(); };
+    if ($('ceQ')) $('ceQ').oninput = () => { const q = BS.norm($('ceQ').value); $('ceMem').querySelectorAll('[data-nome]').forEach(l => { l.hidden = !!q && !l.dataset.nome.includes(q); }); };
+    box.querySelectorAll('[data-mem]').forEach(ch => ch.onchange = async () => {
+      const { error } = await sb.rpc('celula_definir_membro', { p_membro: ch.dataset.mem, p_celula: ch.checked ? c.id : null });
+      if (error) { alert(error.message); ch.checked = !ch.checked; return; } alertaRapido(ch.checked ? 'Adicionado à célula ✓' : 'Retirado da célula ✓');
+    });
+    $('fCel') && ($('fCel').onsubmit = async ev => {
+      ev.preventDefault();
+      const dados = { nome: $('ceN').value.trim(), anfitriao: $('ceA').value.trim(), endereco: $('ceE').value.trim(), dia_semana: $('ceD').value === '' ? null : +$('ceD').value,
+        hora: $('ceH').value || null, lembrete_min: +$('ceLm').value || null, estudo_slug: $('ceS').value || null };
+      if (pode('celulas')) dados.lider_id = $('ceL').value || null;
+      const r = c ? await sb.from('celulas').update(dados).eq('id', c.id) : await sb.from('celulas').insert({ ...dados, igreja_id: eu.igreja_id });
+      if (r.error) { $('ceErro').textContent = r.error.message; return; } alertaRapido('Célula salva ✓'); telaCelulas();
+    });
+    if ($('ceDel')) $('ceDel').onclick = async () => { if (!confirm('Excluir esta célula? Os membros continuam cadastrados, só saem da célula.')) return;
+      const { error } = await sb.from('celulas').delete().eq('id', c.id); if (error) return alert(error.message); celSel = null; telaCelulas(); };
+  }
+
   async function init() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) { location.href = 'index.html'; return; }
@@ -395,7 +462,7 @@
   function abas() {
     const bt = (k, t) => `<button class="btn ${aba === k ? 'pri' : ''}" data-aba="${k}">${t}</button>`;
     return `<div class="linha-acoes" style="margin-bottom:8px">
-      ${bt('membros', souAdmin || perms.has('membros') ? '👥 Membros' : '👥 Meus liderados')}${bt('recados', '📣 Recados')}
+      ${bt('membros', souAdmin || perms.has('membros') ? '👥 Membros' : '👥 Meus liderados')}${bt('recados', '📣 Recados')}${bt('celulas', '🏠 Células')}
       ${pode('agenda') ? bt('agenda', '📅 Agenda') : ''}${pode('oracao') ? bt('oracao', '🙏 Oração') : ''}${pode('testemunhos') ? bt('testemunhos', '✨ Testemunhos') : ''}
       ${souAdmin ? bt('igreja', '⛪ Igreja') + bt('planos', '📖 Planos') : ''}
       ${souSuper ? bt('igrejas', '🏢 Igrejas') + bt('planosApp', '📱 Planos do app') + bt('conteudo', '📚 Conteúdo') : ''}</div>`;
@@ -406,7 +473,8 @@
 
   function render() {
     const tela = (id, fn) => { app.innerHTML = abas() + `<div id="${id}"></div>`; ligarAbas(); fn(); };
-    if (!souAdmin && !['membros', 'recados', 'agenda', 'oracao', 'testemunhos'].includes(aba)) aba = 'membros';
+    if (!souAdmin && !['membros', 'recados', 'celulas', 'agenda', 'oracao', 'testemunhos'].includes(aba)) aba = 'membros';
+    if (aba === 'celulas') return tela('celulasAdm', telaCelulas);
     if (['agenda', 'oracao', 'testemunhos'].includes(aba) && !pode(aba)) aba = 'membros';
     if (aba === 'planos') return tela('planosAdm', telaPlanos);
     if (aba === 'recados') return tela('recadosAdm', telaRecados);

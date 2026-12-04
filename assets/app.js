@@ -342,6 +342,7 @@
     else if (h === 'agenda') agendaTela();
     else if (h === 'oracao') oracaoTela();
     else if (h === 'testemunhos') testemunhosTela();
+    else if (h === 'celula') celulaTela();
     else if (h === 'explorar') explorar();
     else if (h === 'conta') conta();
     else inicio();
@@ -1022,13 +1023,15 @@
   }
 
   // ---------------- vida da igreja: recados (com aviso de novo), agenda, oração e testemunhos ----------------
-  let recados = null, recadosLidos = new Set(), agendaIg = null;
+  let recados = null, recadosLidos = new Set(), agendaIg = null, minhaCel = null;
   async function carregarIgrejaVida() {
-    const [r, l, a] = await Promise.all([
+    const [r, l, a, ce] = await Promise.all([
       sb.from('recados').select('id,titulo,texto,autor_nome,publico,publicar_em,expira_em').order('publicar_em', { ascending: false }).limit(50),
       sb.from('recados_lidos').select('recado_id'),
-      sb.from('agenda').select('id,titulo,local,dia_semana,data,hora,ativo')
+      sb.from('agenda').select('id,titulo,local,dia_semana,data,hora,ativo'),
+      sb.rpc('minha_celula_info')
     ]);
+    if (!ce.error) { minhaCel = (ce.data || [])[0] || null; LS.set('bs-celula', minhaCel); } else minhaCel = LS.get('bs-celula', null);
     if (!r.error) { recados = (r.data || []).filter(x => new Date(x.publicar_em) <= new Date()); LS.set('bs-recados', recados); } else recados = LS.get('bs-recados', []);
     if (!l.error) recadosLidos = new Set((l.data || []).map(x => x.recado_id));
     if (!a.error) { agendaIg = (a.data || []).filter(x => x.ativo); LS.set('bs-agenda', agendaIg); } else agendaIg = LS.get('bs-agenda', []);
@@ -1038,7 +1041,9 @@
   // Próximas ocorrências da agenda (semanal ou data única), em ordem
   function proximos(dias = 28) {
     const out = [], hoje = new Date(); hoje.setHours(0, 0, 0, 0);
-    for (const a of agendaIg || []) {
+    const lista = [...(agendaIg || [])];
+    if (minhaCel && minhaCel.dia_semana != null && minhaCel.hora) lista.push({ id: 'cel', titulo: '🏠 ' + minhaCel.nome, local: minhaCel.anfitriao ? 'Casa de ' + minhaCel.anfitriao : minhaCel.endereco, dia_semana: minhaCel.dia_semana, hora: minhaCel.hora, data: null });
+    for (const a of lista) {
       const [h, m] = String(a.hora).split(':').map(Number);
       if (a.data) { const d = new Date(a.data + 'T00:00'); d.setHours(h, m); if (d >= new Date()) out.push({ a, d }); continue; }
       for (let k = 0; k < dias; k++) { const d = new Date(hoje); d.setDate(d.getDate() + k); if (d.getDay() !== a.dia_semana) continue; d.setHours(h, m); if (d >= new Date()) out.push({ a, d }); }
@@ -1116,6 +1121,89 @@
       if (er) { $('tsErro').textContent = 'Não foi possível enviar: ' + er.message; return; } alert('Obrigado! A liderança vai ler o seu testemunho. 🙌'); testemunhosTela(); };
   }
 
+  // ---------------- 🏠 minha célula: informações, modo condução e presença em 1 minuto ----------------
+  const DIAS_S = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  // Partes do estudo usadas na condução (direto do texto do estudo, sem inventar nada)
+  function roteiroDoEstudo(sl) {
+    const p = C.paginas[sl]; if (!p) return null;
+    const md = p.md, sec = re => { const m = md.match(new RegExp('^#{2,3}\\s*' + re + '[^\\n]*\\n([\\s\\S]*?)(?=^#{1,3}\\s|$(?![\\s\\S]))', 'm')); return m ? m[1].trim() : ''; };
+    const itens = t => t.split('\n').map(l => l.replace(/^\s*[-*]\s*/, '').trim()).filter(l => l && !/^---$/.test(l));
+    const frase = (md.match(/\*\*Em uma frase:\*\*\s*([^\n]+)/) || [])[1] || '';
+    const passagem = (md.match(/\*\*Passagem principal:\*\*\s*([^\n]+)/) || [])[1] || itens(sec('📖'))[0] || (md.match(/^#{2,3}\s*\d+[.)][^\n]*\(([^)]*\d[^)]*)\)/m) || [])[1] || '';
+    const pontos = [...md.matchAll(/^#{2,3}\s*(\d+[.)]\s*[^\n]+)/gm)].map(m => m[1].replace(/\s*\([^)]*\)\s*$/, ''));
+    return { titulo: p.titulo, frase, passagem, pontos, conversar: itens(sec('💭')), oracao: sec('🙏'), licoes: itens(sec('📌')) };
+  }
+  const limpaMd = t => esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (m, a, b) => b || a);
+  let celPasso = null;
+  async function celulaTela() {
+    if (recados === null) await carregarIgrejaVida();
+    const c = minhaCel;
+    if (!c) { app.innerHTML = topoIg('Minha célula') + '<p class="mut">Você ainda não está em uma célula. Fale com o seu líder.</p>'; return; }
+    if (celPasso !== null && c.sou_lider) return conducao(c);
+    const est = c.estudo_slug && C.paginas[c.estudo_slug];
+    const tel = c.lider_telefone ? String(c.lider_telefone).replace(/\D/g, '') : '';
+    app.innerHTML = topoIg('Minha célula') + `<section class="igreja-capa" style="margin-bottom:10px"><div class="igreja-logo" style="width:90px;height:90px;font-size:40px">🏠</div><h1>${esc(c.nome)}</h1>
+        <p class="mut">${c.dia_semana != null ? 'Toda ' + DIAS_S[c.dia_semana] : ''}${c.hora ? ' às ' + String(c.hora).slice(0, 5) : ''}</p></section>
+      <div class="card">${c.anfitriao ? `<p style="margin:0 0 6px"><b>Onde:</b> casa de ${esc(c.anfitriao)}</p>` : ''}${c.endereco ? `<p style="margin:0 0 6px">📍 <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.endereco)}">${esc(c.endereco)}</a></p>` : ''}
+        <p style="margin:0"><b>Líder:</b> ${esc(c.lider_nome || '—')}${tel && !c.sou_lider ? ` · <a target="_blank" rel="noopener" href="https://api.whatsapp.com/send?phone=${tel}">💬 falar no WhatsApp</a>` : ''}</p></div>
+      <div class="card" style="margin-top:12px"><small class="mut">📖 ESTUDO DA SEMANA</small>${est ? `<h3 style="margin:4px 0">${esc(est.titulo)}</h3><a class="btn pri" href="#p-${esc(c.estudo_slug)}">Ler o estudo</a>` : '<p class="mut" style="margin:6px 0 0">O líder ainda não escolheu o estudo desta semana.</p>'}</div>
+      ${c.sou_lider ? `<h2>Para o líder</h2><div class="ig-grade"><button type="button" class="ig-bt" id="celConduzir"><span>▶️</span><b>Modo condução</b><small>O roteiro do estudo, passo a passo</small></button><button type="button" class="ig-bt" id="celPres"><span>✅</span><b>Presença</b><small>Registrar em 1 minuto</small></button></div>
+        <div class="card"><label for="celEst">Escolher o estudo da semana</label><select id="celEst"><option value="">— nenhum —</option>${(C.trilhas || []).map(t => `<optgroup label="${esc(t.titulo)}">${t.paginas.map(sl => `<option value="${esc(sl)}" ${c.estudo_slug === sl ? 'selected' : ''}>${esc(C.paginas[sl].titulo)}</option>`).join('')}</optgroup>`).join('')}</select><p class="mut" id="celEstOk" style="font-size:13px"></p></div>` : ''}`;
+    if ($('celConduzir')) $('celConduzir').onclick = () => { celPasso = 0; conducao(c); };
+    if ($('celPres')) $('celPres').onclick = () => presencaCelula(c);
+    if ($('celEst')) $('celEst').onchange = async () => { const v = $('celEst').value || null;
+      const { error } = await sb.from('celulas').update({ estudo_slug: v }).eq('id', c.id);
+      $('celEstOk').textContent = error ? 'Não foi possível salvar: ' + error.message : 'Estudo da semana salvo ✓'; if (!error) { c.estudo_slug = v; LS.set('bs-celula', c); } };
+  }
+  function conducao(c) {
+    const r = c.estudo_slug ? roteiroDoEstudo(c.estudo_slug) : null;
+    const passos = [
+      ['🙏', 'Boas-vindas e oração', '<p>Receba cada pessoa pelo nome, apresente os visitantes e comece orando, pedindo que Deus fale pela Palavra.</p>'],
+      ...(r ? [
+        ['📖', 'Leitura', r.passagem ? `<p>Leiam juntos:</p><p class="cond-ref">${BS_BIBLIA.linkar(esc(r.passagem))}</p><p class="mut">Toque na referência para abrir o texto.</p>` : '<p>Leiam juntos a passagem do estudo.</p>'],
+        ['💡', 'A Palavra em uma frase', `<p class="cond-frase">${limpaMd(r.frase || r.titulo)}</p>`],
+        ...(r.pontos.length ? [['📝', 'O que vamos ver', `<ol class="cond-lista">${r.pontos.map(t => `<li>${limpaMd(t.replace(/^\d+[.)]\s*/, ''))}</li>`).join('')}</ol><p class="mut">Abra o estudo completo se quiser ler cada parte.</p><a class="btn" href="#p-${esc(c.estudo_slug)}">Abrir o estudo</a>`]] : []),
+        ...(r.conversar.length ? [['💭', 'Para conversar', `<ol class="cond-lista">${r.conversar.map(t => `<li>${limpaMd(t)}</li>`).join('')}</ol>`]] : []),
+        ...(r.licoes.length ? [['📌', 'Para levar para a semana', `<ul class="cond-lista">${r.licoes.map(t => `<li>${limpaMd(t)}</li>`).join('')}</ul>`]] : [])
+      ] : [['📖', 'Estudo da semana', '<p>Nenhum estudo escolhido. Volte e escolha o estudo da semana para ver o roteiro.</p>']]),
+      ['🙌', 'Oração e pedidos', (r && r.oracao ? `<p class="cond-frase">${limpaMd(r.oracao)}</p>` : '') + '<p>Ouça os pedidos de oração e orem uns pelos outros.</p>'],
+      ['✅', 'Presença', '<p>Para terminar, registre quem veio e os visitantes. Leva 1 minuto.</p><button type="button" class="btn pri" id="condPres">Registrar presença</button>']
+    ];
+    const i = Math.max(0, Math.min(celPasso, passos.length - 1)), [ic, tit, html] = passos[i];
+    app.innerHTML = `<div class="pg-topo"><button type="button" class="voltar" id="condSair" aria-label="Sair do modo condução">${IC.volta}</button><span class="onde">${esc(c.nome)} · ${i + 1} de ${passos.length}</span><span style="width:44px"></span></div>
+      <div class="barra-cond"><i style="width:${(i + 1) / passos.length * 100}%"></i></div>
+      <section class="cond"><div class="cond-ic">${ic}</div><h1>${esc(tit)}</h1>${r && i === 0 ? `<p class="mut">Estudo: <b>${esc(r.titulo)}</b></p>` : ''}${html}</section>
+      <div class="cond-nav"><button type="button" class="btn" id="condAnt" ${i === 0 ? 'disabled' : ''}>← Anterior</button><button type="button" class="btn pri" id="condProx" ${i === passos.length - 1 ? 'disabled' : ''}>Próximo →</button></div>`;
+    $('condSair').onclick = () => { celPasso = null; celulaTela(); };
+    $('condAnt').onclick = () => { celPasso = i - 1; conducao(c); window.scrollTo(0, 0); };
+    $('condProx').onclick = () => { celPasso = i + 1; conducao(c); window.scrollTo(0, 0); };
+    if ($('condPres')) $('condPres').onclick = () => { celPasso = null; presencaCelula(c); };
+  }
+  async function presencaCelula(c) {
+    app.innerHTML = topoIg('Presença', '#celula') + '<p class="mut">Carregando…</p>';
+    const hoje = hojeISO();
+    const [m, e] = await Promise.all([sb.rpc('membros_para_celula'), sb.from('celula_encontros').select('*').eq('celula_id', c.id).eq('data', hoje).maybeSingle()]);
+    if (m.error) { app.innerHTML = topoIg('Presença', '#celula') + `<p class="erro">Não foi possível carregar: ${esc(m.error.message)}</p>`; return; }
+    const mem = (m.data || []).filter(x => x.celula_id === c.id), ja = e.data && !Array.isArray(e.data) ? e.data : null, pres = new Set(ja && Array.isArray(ja.presentes) ? ja.presentes : []), vis = ja && Array.isArray(ja.visitantes) ? [...ja.visitantes] : [];
+    const desenhar = () => {
+      app.innerHTML = topoIg('Presença', '#celula') + `<h1>✅ Presença</h1><p class="mut">${esc(c.nome)} · ${new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}${ja ? ' · já registrada, você pode corrigir' : ''}</p>
+        <div class="card"><div class="linha-acoes" style="justify-content:space-between"><b>Quem veio (${pres.size} de ${mem.length})</b><button type="button" class="btn peq" id="prTodos">Marcar todos</button></div>
+          <div class="pres-lista">${mem.map(x => `<button type="button" class="pres${pres.has(x.id) ? ' on' : ''}" data-p="${x.id}">${pres.has(x.id) ? '✓' : '○'} ${esc(x.nome)}</button>`).join('') || '<p class="mut">Nenhum membro na célula ainda. O administrador ou você pode adicionar pelo Painel.</p>'}</div></div>
+        <div class="card" style="margin-top:12px"><b>Visitantes (${vis.length})</b>${vis.map((v, k) => `<div class="linha-acoes" style="margin-top:6px"><span style="flex:1">${esc(v.nome)}${v.telefone ? ' · ' + esc(v.telefone) : ''}</span><button type="button" class="btn peq" data-tira="${k}">✕</button></div>`).join('')}
+          <div class="grade" style="margin-top:8px"><input id="vNome" placeholder="Nome do visitante" maxlength="80"><input id="vTel" placeholder="WhatsApp (opcional)" inputmode="tel" maxlength="20"></div><button type="button" class="btn" id="vAdd" style="margin-top:8px">+ Adicionar visitante</button></div>
+        <p class="erro" id="prErro"></p><button type="button" class="btn pri" id="prSalvar" style="margin-top:12px;width:100%">Salvar presença</button>`;
+      app.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { pres.has(b.dataset.p) ? pres.delete(b.dataset.p) : pres.add(b.dataset.p); desenhar(); });
+      $('prTodos').onclick = () => { mem.forEach(x => pres.add(x.id)); desenhar(); };
+      app.querySelectorAll('[data-tira]').forEach(b => b.onclick = () => { vis.splice(+b.dataset.tira, 1); desenhar(); });
+      $('vAdd').onclick = () => { const n = $('vNome').value.trim(); if (n.length < 2) return; let t = $('vTel').value.replace(/\D/g, ''); if (t && t.length <= 11) t = '55' + t; vis.push({ nome: n.slice(0, 80), telefone: t }); desenhar(); };
+      $('prSalvar').onclick = async () => { $('prSalvar').disabled = true;
+        const { error } = await sb.from('celula_encontros').upsert({ celula_id: c.id, igreja_id: membro.igreja_id, data: hoje, estudo: c.estudo_slug && C.paginas[c.estudo_slug] ? C.paginas[c.estudo_slug].titulo : '', presentes: [...pres], visitantes: vis, registrado_por: membro.id }, { onConflict: 'celula_id,data' });
+        if (error) { $('prErro').textContent = 'Não foi possível salvar: ' + error.message; $('prSalvar').disabled = false; return; }
+        alert('Presença salva ✓ Deus abençoe a sua célula!'); location.hash = '#celula'; };
+    };
+    desenhar();
+  }
+
   // ---------------- notificações no celular ----------------
   const ehIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -1190,6 +1278,7 @@
       <section class="igreja-capa"><div class="igreja-logo" id="igLogo">⛪</div><h1>${esc(igreja.nome)}</h1>${igreja.cidade ? `<p class="mut">${esc(igreja.cidade)}</p>` : ''}</section>
       <div class="ig-grade">
         <a class="ig-bt" href="#recados"><span>📣</span><b>Recados</b>${n ? `<i class="badge">${n}</i>` : ''}</a>
+        ${minhaCel ? `<a class="ig-bt" href="#celula"><span>🏠</span><b>${minhaCel.sou_lider ? 'Minha célula (líder)' : 'Minha célula'}</b><small>${esc(minhaCel.nome)}</small></a>` : ''}
         <a class="ig-bt" href="#agenda"><span>📅</span><b>Agenda</b>${ev ? `<small>${esc(ev.a.titulo)} · ${esc(quandoEv(ev.d))}</small>` : ''}</a>
         <a class="ig-bt" href="#oracao"><span>🙏</span><b>Oração</b><small>Pedir e orar uns pelos outros</small></a>
         <a class="ig-bt" href="#testemunhos"><span>✨</span><b>Testemunhos</b><small>O que Deus tem feito</small></a></div>

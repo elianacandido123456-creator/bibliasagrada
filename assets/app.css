@@ -628,3 +628,14 @@ main[data-tela=explorar] .busca{background:var(--bg)}
 html[data-tema="escuro"] .res-est mark{background:#5A4A12}
 .res-glo{margin-bottom:10px}.res-glo b{display:block;font-size:17px}
 main[data-tela=explorar] .res-lista{max-height:none;overflow:visible}
+
+/* célula: condução e presença */
+.barra-cond{height:6px;background:var(--lin);border-radius:999px;overflow:hidden;margin:0 0 14px}.barra-cond i{display:block;height:100%;background:var(--az)}
+.cond{min-height:50vh;font-size:19px;line-height:1.6}.cond h1{margin:6px 0 10px}.cond-ic{font-size:44px}
+.cond-frase{font-family:Fraunces,Georgia,serif;font-size:22px;line-height:1.5}.cond-ref{font-size:22px;font-weight:700}
+.cond-lista li{margin:0 0 12px}
+.cond-nav{position:sticky;bottom:70px;display:flex;gap:10px;justify-content:space-between;padding:10px 0;background:var(--bg)}.cond-nav .btn{flex:1}
+.pres-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-top:10px}
+.pres{border:1px solid var(--lin);background:var(--card);border-radius:12px;padding:12px;font:inherit;text-align:left;cursor:pointer;color:var(--ink)}
+.pres.on{background:#E6F6EC;border-color:#3BA55C;color:#1E6B37;font-weight:700}
+html[data-tema="escuro"] .pres.on{background:#173325;color:#BFE3CD}
