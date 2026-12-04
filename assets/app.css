@@ -661,3 +661,6 @@ html[data-tema="escuro"] .etapa.on{background:#173325;color:#BFE3CD}
 .bv-pontos i{width:8px;height:8px;border-radius:50%;background:var(--lin)}
 .bv-pontos i.on{background:var(--az);width:20px;border-radius:4px}
 .pedido-cel{border:2px solid var(--az);background:var(--azc)}
+.passos-ios{margin:8px 0 0;padding-left:20px}
+.passos-ios li{margin:5px 0}
+.aviso-ev .ev-prox{display:block;margin-top:3px;font-size:13px}

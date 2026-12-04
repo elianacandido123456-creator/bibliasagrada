@@ -1176,9 +1176,10 @@
     if (bd) { bd.textContent = n; bd.classList.toggle('oculto', !n); }
     document.title = (n ? `(${n}) ` : '') + 'Bíblia Sagrada · Estudo';
     const box = $('iniIgreja'); if (!box) return;
-    const r = naoLidos()[0], ev = proximos(8)[0];
+    const r = naoLidos()[0], evs = proximos(8), ev = evs[0], sem = evs.filter(x => x.d - Date.now() < 7 * 864e5);
     box.innerHTML = cartaoPedidos() + cartaoTermos() + (r ? `<a class="aviso-recado" href="#recados"><span class="ar-ico">📣</span><span><small>${n > 1 ? n + ' recados novos' : 'Recado novo'} · ${esc(r.autor_nome)}</small><b>${esc(r.titulo)}</b></span>${IC.seta}</a>` : '')
-      + (ev ? `<a class="aviso-ev" href="#agenda"><span class="ar-ico">📅</span><span><small>${esc(quandoEv(ev.d))}</small><b>${esc(ev.a.titulo)}</b>${ev.a.local ? `<small>${esc(ev.a.local)}</small>` : ''}</span>${IC.seta}</a>` : '');
+      + (ev ? `<a class="aviso-ev" href="#agenda"><span class="ar-ico">📅</span><span><small>${sem.length > 1 ? sem.length + ' programações nos próximos 7 dias · ' : ''}${esc(quandoEv(ev.d))}</small><b>${esc(ev.a.titulo)}</b>${ev.a.local ? `<small>${esc(ev.a.local)}</small>` : ''}
+          ${sem.slice(1, 3).map(x => `<small class="ev-prox">• ${esc(quandoEv(x.d))} · ${esc(x.a.titulo)}</small>`).join('')}${sem.length > 3 ? `<small class="ev-prox">e mais ${sem.length - 3}…</small>` : ''}</span>${IC.seta}</a>` : '');
     ligarPedidos(box); ligarTermos();
   }
   const topoIg = (tit, volta = '#igreja') => `<div class="pg-topo"><a class="voltar" href="${volta}" aria-label="Voltar">${IC.volta}</a><span class="onde">${esc(tit)}</span><span style="width:44px"></span></div>`;
@@ -1354,11 +1355,28 @@
   const pushPossivel = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!(window.BS_CONFIG || {}).VAPID_PUBLIC;
   const chaveApp = b => { const p = '='.repeat((4 - b.length % 4) % 4), r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, c => c.charCodeAt(0)); };
   async function inscricaoAtual() { if (!pushPossivel()) return null; const reg = await navigator.serviceWorker.getRegistration(); return reg ? reg.pushManager.getSubscription() : null; }
+  // Por que o aviso não liga neste aparelho? (iPhone tem regras próprias)
+  const versaoIOS = () => { const m = navigator.userAgent.match(/OS (\d+)_(\d+)/); return m ? +m[1] + +m[2] / 100 : null; };
+  const navegadorDentro = () => /FBAN|FBAV|Instagram|WhatsApp|Line\/|GSA\//i.test(navigator.userAgent);
+  function diagPush() {
+    if (!ehIOS()) return null;
+    const v = versaoIOS();
+    if (navegadorDentro()) return { tipo: 'safari', txt: 'Você abriu o link dentro de outro app (WhatsApp, Instagram…). Toque nos três pontinhos ou em "Abrir no Safari" e siga os passos abaixo.' };
+    if (/CriOS|FxiOS|EdgiOS|OPiOS/i.test(navigator.userAgent) && !instalado()) return { tipo: 'safari', txt: 'No iPhone, instale pelo Safari: copie o endereço e abra no Safari.' };
+    if (v && v < 16.4) return { tipo: 'versao', txt: `Seu iPhone está no iOS ${String(v).replace('.', ',')}. Os avisos funcionam a partir do iOS 16.4: atualize em Ajustes → Geral → Atualização de Software.` };
+    if (!instalado()) return { tipo: 'instalar' };
+    if ('Notification' in window && Notification.permission === 'denied') return { tipo: 'negado', txt: 'Os avisos foram recusados antes. Libere em Ajustes → Notificações → Bíblia → Permitir Notificações. Depois volte aqui.' };
+    return null;
+  }
+  const passosIOS = `<ol class="passos-ios"><li>Abra este endereço no <b>Safari</b> (não pelo link do WhatsApp).</li><li>Toque em <b>Compartilhar ⬆️</b> (no iOS mais novo, fica no menu <b>•••</b>).</li>
+    <li>Toque em <b>"Adicionar à Tela de Início"</b>. Se aparecer <b>"Abrir como App Web"</b>, deixe ligado. Toque em Adicionar.</li><li><b>Feche o Safari</b> e abra pelo ícone <b>Bíblia</b> na tela inicial. Aberto do jeito certo, <b>não aparece a barra de endereço</b> embaixo.</li>
+    <li>Entre em <b>Conta → Ativar notificações</b> e toque em <b>Permitir</b>.</li></ol>`;
   async function ativarNotificacoes() {
-    if (ehIOS() && !instalado()) throw new Error('No iPhone, primeiro instale o app: toque em Compartilhar ⬆️ e em "Adicionar à Tela de Início". Depois abra pelo ícone e ative aqui.');
+    const dg = diagPush();
+    if (dg) throw new Error(dg.txt || 'No iPhone, primeiro instale o app pelos passos abaixo e abra pelo ícone.');
     if (!pushPossivel()) throw new Error('Este aparelho ou navegador não aceita notificações.');
     const ok = await Notification.requestPermission();
-    if (ok !== 'granted') throw new Error('As notificações foram bloqueadas. Libere nas configurações do navegador para este site.');
+    if (ok !== 'granted') throw new Error(ehIOS() ? 'Os avisos foram recusados. Libere em Ajustes → Notificações → Bíblia → Permitir Notificações.' : 'As notificações foram bloqueadas. Libere nas configurações do navegador para este site (cadeado ao lado do endereço).');
     const reg = await navigator.serviceWorker.ready;
     const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveApp(BS_CONFIG.VAPID_PUBLIC) });
     const j = sub.toJSON();
@@ -1377,15 +1395,17 @@
     const sub = await inscricaoAtual(), { data: pr } = await sb.from('notif_prefs').select('*').eq('user_id', uid).maybeSingle();
     const p = pr || { estudo_hora: null, recados: true, agenda: true };
     box.innerHTML = `<h2 style="margin-top:0">🔔 Notificações</h2>
-      ${sub ? '<p class="okmsg" style="margin-top:0">Ativadas neste aparelho ✓</p>' : `<p class="mut">Receba os recados da igreja, o aviso antes do culto e o lembrete do seu estudo, mesmo com o app fechado.</p>${ehIOS() && !instalado() ? '<p class="aviso-ios">📱 <b>No iPhone:</b> toque em <b>Compartilhar ⬆️</b> e em <b>"Adicionar à Tela de Início"</b>. Depois abra o app pelo ícone e volte aqui.</p>' : ''}`}
-      <div class="linha-acoes">${sub ? '<button class="btn" id="nDes">Desativar neste aparelho</button><button class="btn" id="nTeste">Testar</button>' : '<button class="btn pri" id="nAt">🔔 Ativar notificações</button>'}</div>
+      ${sub ? '<p class="okmsg" style="margin-top:0">Ativadas neste aparelho ✓</p>' : `<p class="mut">Receba os recados da igreja, o aviso antes do culto e o lembrete do seu estudo, mesmo com o app fechado.</p>${(() => { const dg = diagPush(); if (!dg) return ''; return `<div class="aviso-ios">📱 <b>No iPhone, os avisos só funcionam com o app instalado na tela inicial.</b>${dg.txt ? `<p style="margin:6px 0 0">${esc(dg.txt)}</p>` : ''}${dg.tipo === 'instalar' || dg.tipo === 'safari' ? passosIOS : ''}</div>`; })()}`}
+      <div class="linha-acoes">${sub ? '<button class="btn" id="nDes">Desativar neste aparelho</button><button class="btn" id="nTeste">Testar</button>' : (diagPush() && diagPush().tipo !== 'negado' ? '' : '<button class="btn pri" id="nAt">🔔 Ativar notificações</button>')}</div>
       <p class="erro" id="nErro"></p>
       ${sub ? `<label for="nHora" style="margin-top:12px">Lembrete do estudo</label><select id="nHora"><option value="">Desligado</option>${Array.from({ length: 17 }, (_, i) => i + 6).map(h => `<option value="${h}" ${p.estudo_hora === h ? 'selected' : ''}>Todo dia às ${h}h</option>`).join('')}</select>
         <label class="perm" style="margin-top:8px"><input type="checkbox" id="nRec" ${p.recados !== false ? 'checked' : ''}><span><b>Recados da igreja e do meu líder</b></span></label>
         <label class="perm"><input type="checkbox" id="nAg" ${p.agenda !== false ? 'checked' : ''}><span><b>Lembretes da agenda</b><small>Ex.: 1 hora antes do culto e da célula.</small></span></label>
         <p class="mut" id="nEst" style="font-size:13px"></p>` : ''}`;
     const erro = t => { const e = $('nErro'); if (e) e.textContent = t; };
-    if ($('nAt')) $('nAt').onclick = async () => { $('nAt').disabled = true; try { await ativarNotificacoes(); cartaoNotificacoes(); } catch (err) { erro(err.message); $('nAt').disabled = false; } };
+    if ($('nAt')) $('nAt').onclick = async () => { $('nAt').disabled = true; try { await ativarNotificacoes(); cartaoNotificacoes(); } catch (err) { erro(err.message); $('nAt').disabled = false;
+      // vai para o log da igreja e da plataforma, com o diagnóstico do aparelho
+      BS.registrarErro('app', 'Não conseguiu ativar as notificações: ' + err.message, JSON.stringify({ ios: versaoIOS(), instalado: instalado(), permissao: 'Notification' in window ? Notification.permission : 'sem-api', sw: 'serviceWorker' in navigator, push: 'PushManager' in window, dentroDeApp: navegadorDentro() })); } };
     if ($('nDes')) $('nDes').onclick = async () => { await desativarNotificacoes(); cartaoNotificacoes(); };
     if ($('nTeste')) $('nTeste').onclick = async () => { const r = await navigator.serviceWorker.ready; r.showNotification('🔔 Tudo certo!', { body: 'É assim que os avisos vão aparecer.', icon: 'assets/icone-192.png' }); };
     const salvar = async () => { $('nEst').textContent = 'Salvando…';
