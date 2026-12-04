@@ -17,7 +17,7 @@
     ['membros', 'Membros', 'Ver a lista e o progresso, cadastrar membros, gerar link de convite e mandar mensagens.', true],
     ['avisos', 'Recados para a igreja toda', 'Mandar recados para todos os membros (os próprios liderados todo líder já pode).', true], ['agenda', 'Agenda', 'Cultos e programações.', true],
     ['oracao', 'Pedidos de oração', 'Ver e cuidar dos pedidos.', true], ['testemunhos', 'Testemunhos', 'Aprovar e publicar testemunhos.', true],
-    ['celulas', 'Todas as células', 'Criar células, escolher líderes e acompanhar todas (o líder de célula já cuida da sua sem precisar disto).', true], ['discipulado', 'Discipulado', 'Acompanhamento 1 a 1 e integração.'],
+    ['celulas', 'Todas as células', 'Criar células, escolher líderes e acompanhar todas (o líder de célula já cuida da sua sem precisar disto).', true], ['discipulado', 'Todo o discipulado e a integração', 'Formar duplas de discipulado, ver todas e definir as etapas da integração (cada líder já cuida dos seus).', true],
     ['eventos', 'Eventos', 'Criar e organizar retiros, encontros e conferências.'], ['eventos_caixa', 'Caixa dos eventos', 'Pagamentos, parcelas e despesas.'],
     ['eventos_saude', 'Saúde nos eventos', 'Ver fichas médicas e alergias dos inscritos.'], ['checkin', 'Check-in', 'Recepção dos eventos.'],
     ['departamentos', 'Departamentos', 'Cronogramas e escalas.'], ['financeiro', 'Financeiro', 'Entradas e saídas da igreja.'], ['relatorios', 'Relatórios', 'Números e acompanhamento.']
@@ -423,6 +423,84 @@
       const { error } = await sb.from('celulas').delete().eq('id', c.id); if (error) return alert(error.message); celSel = null; telaCelulas(); };
   }
 
+  // ---------- 🤝 Discipulado 1 a 1 ----------
+  let discAberto = null, discForm = null;
+  const opcoesEstudo = sel => (C.trilhas || []).map(t => `<optgroup label="${esc(t.titulo)}">${t.paginas.map(sl => `<option value="${esc(sl)}" ${sel === sl ? 'selected' : ''}>${esc(C.paginas[sl].titulo)}</option>`).join('')}</optgroup>`).join('');
+  async function telaDiscipulado() {
+    const box = $('discAdm');
+    const [dR, nR] = await Promise.all([sb.rpc('painel_discipulados'), pode('discipulado') ? sb.rpc('membros_nomes') : Promise.resolve({ data: null })]);
+    if (dR.error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(dR.error.message)}. Rode o arquivo supabase/18_discipulado.sql.</p>`; return; }
+    const lista = dR.data || [], nomes = nR.data || membros.map(m => ({ id: m.membro_id, nome: m.nome, papel: m.papel }));
+    const ST = { ativo: '<span class="pill ok">ativo</span>', pausado: '<span class="pill pend">pausado</span>', concluido: '<span class="pill">concluído</span>' };
+    let det = '';
+    if (discAberto) {
+      const d = lista.find(x => x.id === discAberto);
+      if (d) {
+        const [eR, ntR] = await Promise.all([sb.from('discipulado_encontros').select('*').eq('discipulado_id', d.id).order('data', { ascending: false }), sb.from('discipulado_notas').select('encontro_id,texto')]);
+        const notas = new Map((ntR.data || []).map(n => [n.encontro_id, n.texto])), meu = d.discipulador_id === eu.id;
+        det = `<section class="card" style="margin:12px 0;border-color:var(--az)"><div class="linha-acoes" style="justify-content:space-between"><h3 style="margin:0">${esc(d.discipulo)}</h3><button class="btn peq" id="dcFecha">Fechar</button></div>
+          <p class="mut">Discipulador: ${esc(d.discipulador)} · desde ${new Date(d.inicio + 'T12:00').toLocaleDateString('pt-BR')}${d.estudo && C.paginas[d.estudo] ? ' · estudando: ' + esc(C.paginas[d.estudo].titulo) : ''}</p>
+          ${meu ? `<form id="fDcEnc" class="card" style="background:var(--bg)"><b>Registrar encontro</b><div class="grade"><div><label for="deD">Data</label><input id="deD" type="date" value="${new Date().toISOString().slice(0, 10)}"></div><div><label for="deT">Tema</label><input id="deT" maxlength="160" placeholder="Ex.: Oração, Mateus 6"></div></div>
+            <label for="deC">Combinado (o discípulo vê no app)</label><textarea id="deC" maxlength="2000" style="min-height:60px" placeholder="Ex.: Ler Mateus 6 e orar 10 minutos por dia"></textarea>
+            <label for="deN">🔒 Anotação privada (só você vê)</label><textarea id="deN" maxlength="4000" style="min-height:60px"></textarea><button class="btn pri" style="margin-top:8px">Salvar encontro</button></form>` : ''}
+          ${(eR.data || []).map(e => `<div class="item" style="cursor:default;align-items:flex-start"><span class="dot">${new Date(e.data + 'T12:00').getDate()}</span><span style="flex:1"><b>${new Date(e.data + 'T12:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })}${e.tema ? ' · ' + esc(e.tema) : ''}</b>${e.combinado ? `<br>✅ ${esc(e.combinado)}` : ''}${notas.get(e.id) ? `<br><span class="mut">🔒 ${esc(notas.get(e.id))}</span>` : ''}</span>${meu ? `<button class="btn peq" data-dele="${e.id}">✕</button>` : ''}</div>`).join('') || '<p class="mut">Nenhum encontro registrado.</p>'}</section>`;
+      }
+    }
+    box.innerHTML = `<h1>Discipulado 1 a 1</h1><p class="mut">Cada discipulador acompanha seus discípulos. O discípulo vê no app o discipulador e os combinados. A anotação 🔒 privada só quem escreveu vê.</p>
+      ${det}
+      <div class="lista">${lista.map(d => `<div class="item" style="cursor:default"><span style="flex:1"><b>${esc(d.discipulo)}</b> ${ST[d.status]}<br><span class="mut">com ${esc(d.discipulador)} · ${d.encontros} encontro(s)${d.ultimo ? ' · último ' + quando(d.ultimo + 'T12:00') : ''}</span></span>
+        ${d.discipulo_tel ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(d.discipulo_tel, `Oi, ${d.discipulo.split(' ')[0]}! Vamos marcar nosso próximo encontro? 🙏 ${eu.nome.split(' ')[0]}`))}">💬</a>` : ''}
+        <button class="btn peq" data-abre="${d.id}">Abrir</button>${d.status !== 'ativo' ? `<button class="btn peq" data-st="${d.id}" data-v="ativo">Reativar</button>` : `<button class="btn peq" data-st="${d.id}" data-v="concluido">Concluir</button>`}${pode('discipulado') ? `<button class="btn peq" data-del="${d.id}">Excluir</button>` : ''}</div>`).join('') || '<p class="mut">Nenhum discipulado ainda.</p>'}</div>
+      <form class="card" id="fDisc" style="margin-top:12px"><h3 style="margin-top:0">Novo discipulado</h3><div class="grade">
+        ${pode('discipulado') ? `<div><label for="dcA">Discipulador</label><select id="dcA" required>${nomes.filter(n => n.papel !== 'membro').map(n => `<option value="${n.id}" ${n.id === eu.id ? 'selected' : ''}>${esc(n.nome)}</option>`).join('')}</select></div>` : ''}
+        <div><label for="dcB">Discípulo</label><select id="dcB" required><option value="">— escolher —</option>${nomes.filter(n => n.id !== eu.id).map(n => `<option value="${n.id}">${esc(n.nome)}</option>`).join('')}</select></div>
+        <div><label for="dcE">Estudo que vão seguir (opcional)</label><select id="dcE"><option value="">—</option>${opcoesEstudo('')}</select></div></div>
+        <p class="erro" id="dcErro"></p><button class="btn pri">Começar discipulado</button></form>`;
+    box.querySelectorAll('[data-abre]').forEach(b => b.onclick = () => { discAberto = b.dataset.abre; telaDiscipulado(); window.scrollTo(0, 0); });
+    if ($('dcFecha')) $('dcFecha').onclick = () => { discAberto = null; telaDiscipulado(); };
+    box.querySelectorAll('[data-st]').forEach(b => b.onclick = async () => { const { error } = await sb.from('discipulados').update({ status: b.dataset.v }).eq('id', b.dataset.st); if (error) return alert(error.message); telaDiscipulado(); });
+    box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('Excluir este discipulado e todos os encontros?')) return; const { error } = await sb.from('discipulados').delete().eq('id', b.dataset.del); if (error) return alert(error.message); discAberto = null; telaDiscipulado(); });
+    box.querySelectorAll('[data-dele]').forEach(b => b.onclick = async () => { if (!confirm('Apagar este encontro?')) return; await sb.from('discipulado_encontros').delete().eq('id', b.dataset.dele); telaDiscipulado(); });
+    $('fDisc').onsubmit = async e => { e.preventDefault();
+      const { error } = await sb.from('discipulados').insert({ igreja_id: eu.igreja_id, discipulador_id: $('dcA') ? $('dcA').value : eu.id, discipulo_id: $('dcB').value, estudo: $('dcE').value || null });
+      if (error) { $('dcErro').textContent = /um_ativo|duplicate/.test(error.message) ? 'Esta pessoa já tem um discipulado ativo.' : error.message; return; } alertaRapido('Discipulado criado ✓'); telaDiscipulado(); };
+    if ($('fDcEnc')) $('fDcEnc').onsubmit = async e => { e.preventDefault();
+      const { data: enc, error } = await sb.from('discipulado_encontros').insert({ discipulado_id: discAberto, igreja_id: eu.igreja_id, data: $('deD').value, tema: $('deT').value.trim(), combinado: $('deC').value.trim() }).select('id').single();
+      if (error) return alert(error.message);
+      const nota = $('deN').value.trim(); if (nota) { const { data: { session } } = await sb.auth.getSession(); await sb.from('discipulado_notas').insert({ encontro_id: enc.id, autor_user: session.user.id, texto: nota }); }
+      alertaRapido('Encontro salvo ✓'); telaDiscipulado(); };
+  }
+
+  // ---------- 🌱 Integração: primeiros passos de quem chega ----------
+  let integTodos = false;
+  async function telaIntegracao() {
+    const box = $('integAdm');
+    const [eR, sR] = await Promise.all([sb.from('integracao_etapas').select('*').order('ordem'), sb.rpc('integracao_situacao')]);
+    if (eR.error || sR.error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc((eR.error || sR.error).message)}. Rode o arquivo supabase/18_discipulado.sql.</p>`; return; }
+    const etapas = eR.data || [], linhas = sR.data || [];
+    const TIPO = { manual: 'marcada por um líder', acesso: 'automática: primeiro acesso', celula: 'automática: entrou numa célula', discipulado: 'automática: tem discipulador', estudo: 'automática: começou a estudar' };
+    const pessoas = []; linhas.forEach(l => { let p = pessoas.find(x => x.id === l.membro_id); if (!p) pessoas.push(p = { id: l.membro_id, nome: l.nome, tel: l.telefone, criado: l.criado_em, et: [] }); p.et.push(l); });
+    const vis = pessoas.filter(p => integTodos || p.et.some(e => !e.feito));
+    box.innerHTML = `<h1>Integração</h1><p class="mut">Os primeiros passos de quem chega na igreja. As etapas automáticas se marcam sozinhas; as outras, o líder ou o discipulador marca.</p>
+      ${!etapas.length ? (pode('discipulado') ? '<div class="card"><p>Nenhuma etapa cadastrada.</p><button class="btn pri" id="igPadrao">Usar etapas padrão</button></div>' : '<p class="mut">O administrador ainda não definiu as etapas.</p>') : `
+      <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:8px 0"><input type="checkbox" id="igTodos" ${integTodos ? 'checked' : ''} style="width:20px;height:20px"> Mostrar também quem já completou</label>
+      <div class="lista">${vis.map(p => { const ok = p.et.filter(e => e.feito).length; return `<div class="item" style="cursor:default;align-items:flex-start;flex-wrap:wrap"><span style="flex:1;min-width:200px"><b>${esc(p.nome)}</b> <span class="mut">${ok} de ${p.et.length}</span><div class="barra" style="margin:6px 0"><i style="width:${ok / p.et.length * 100}%"></i></div>
+        <span class="etapas">${p.et.map(e => `<button type="button" class="etapa${e.feito ? ' on' : ''}" ${e.tipo === 'manual' ? `data-et="${e.etapa_id}" data-m="${p.id}" data-f="${e.feito ? 1 : 0}"` : 'disabled'} title="${esc(TIPO[e.tipo])}">${e.feito ? '✓' : '○'} ${esc(e.titulo)}</button>`).join('')}</span></span>
+        ${p.tel ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(p.tel, `Oi, ${p.nome.split(' ')[0]}! Que alegria ter você na ${nomeIgreja}. Posso te ajudar com os próximos passos? 🙏 ${eu.nome.split(' ')[0]}`))}">💬</a>` : ''}</div>`; }).join('') || '<p class="mut">Todos completaram a integração. 🙌</p>'}</div>`}
+      ${pode('discipulado') && etapas.length ? `<details class="card" style="margin-top:14px"><summary><b>⚙️ Etapas da integração</b></summary>
+        ${etapas.map(e => `<div class="item" style="cursor:default"><span class="dot">${e.ordem}</span><span style="flex:1"><b>${esc(e.titulo)}</b>${e.ativo ? '' : ' <span class="pill">desligada</span>'}<br><span class="mut">${esc(TIPO[e.tipo])}${e.descricao ? ' · ' + esc(e.descricao) : ''}</span></span><button class="btn peq" data-on="${e.id}" data-v="${e.ativo ? 0 : 1}">${e.ativo ? 'Desligar' : 'Ligar'}</button><button class="btn peq" data-x="${e.id}">Excluir</button></div>`).join('')}
+        <form id="fEt" class="grade" style="margin-top:10px"><input id="etT" maxlength="100" placeholder="Nova etapa, ex.: Curso de membros" required><input id="etD" maxlength="400" placeholder="Explicação (opcional)"><button class="btn">Adicionar</button></form></details>` : ''}`;
+    if ($('igPadrao')) $('igPadrao').onclick = async () => { const { error } = await sb.rpc('integracao_padrao'); if (error) return alert(error.message); telaIntegracao(); };
+    if ($('igTodos')) $('igTodos').onchange = () => { integTodos = $('igTodos').checked; telaIntegracao(); };
+    box.querySelectorAll('[data-et]').forEach(b => b.onclick = async () => {
+      const r = b.dataset.f === '1' ? await sb.from('integracao_feitas').delete().eq('etapa_id', b.dataset.et).eq('membro_id', b.dataset.m)
+        : await sb.from('integracao_feitas').insert({ etapa_id: b.dataset.et, membro_id: b.dataset.m, igreja_id: eu.igreja_id, marcado_por: eu.id });
+      if (r.error) return alert(r.error.message); telaIntegracao(); });
+    box.querySelectorAll('[data-on]').forEach(b => b.onclick = async () => { await sb.from('integracao_etapas').update({ ativo: b.dataset.v === '1' }).eq('id', b.dataset.on); telaIntegracao(); });
+    box.querySelectorAll('[data-x]').forEach(b => b.onclick = async () => { if (!confirm('Excluir esta etapa?')) return; await sb.from('integracao_etapas').delete().eq('id', b.dataset.x); telaIntegracao(); });
+    if ($('fEt')) $('fEt').onsubmit = async e => { e.preventDefault(); const { error } = await sb.from('integracao_etapas').insert({ igreja_id: eu.igreja_id, ordem: etapas.length + 1, titulo: $('etT').value.trim(), descricao: $('etD').value.trim() }); if (error) return alert(error.message); telaIntegracao(); };
+  }
+
   async function init() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) { location.href = 'index.html'; return; }
@@ -462,7 +540,7 @@
   function abas() {
     const bt = (k, t) => `<button class="btn ${aba === k ? 'pri' : ''}" data-aba="${k}">${t}</button>`;
     return `<div class="linha-acoes" style="margin-bottom:8px">
-      ${bt('membros', souAdmin || perms.has('membros') ? '👥 Membros' : '👥 Meus liderados')}${bt('recados', '📣 Recados')}${bt('celulas', '🏠 Células')}
+      ${bt('membros', souAdmin || perms.has('membros') ? '👥 Membros' : '👥 Meus liderados')}${bt('recados', '📣 Recados')}${bt('celulas', '🏠 Células')}${bt('discipulado', '🤝 Discipulado')}${bt('integracao', '🌱 Integração')}
       ${pode('agenda') ? bt('agenda', '📅 Agenda') : ''}${pode('oracao') ? bt('oracao', '🙏 Oração') : ''}${pode('testemunhos') ? bt('testemunhos', '✨ Testemunhos') : ''}
       ${souAdmin ? bt('igreja', '⛪ Igreja') + bt('planos', '📖 Planos') : ''}
       ${souSuper ? bt('igrejas', '🏢 Igrejas') + bt('planosApp', '📱 Planos do app') + bt('conteudo', '📚 Conteúdo') : ''}</div>`;
@@ -473,7 +551,9 @@
 
   function render() {
     const tela = (id, fn) => { app.innerHTML = abas() + `<div id="${id}"></div>`; ligarAbas(); fn(); };
-    if (!souAdmin && !['membros', 'recados', 'celulas', 'agenda', 'oracao', 'testemunhos'].includes(aba)) aba = 'membros';
+    if (!souAdmin && !['membros', 'recados', 'celulas', 'discipulado', 'integracao', 'agenda', 'oracao', 'testemunhos'].includes(aba)) aba = 'membros';
+    if (aba === 'discipulado') return tela('discAdm', telaDiscipulado);
+    if (aba === 'integracao') return tela('integAdm', telaIntegracao);
     if (aba === 'celulas') return tela('celulasAdm', telaCelulas);
     if (['agenda', 'oracao', 'testemunhos'].includes(aba) && !pode(aba)) aba = 'membros';
     if (aba === 'planos') return tela('planosAdm', telaPlanos);

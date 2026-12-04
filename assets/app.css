@@ -639,3 +639,11 @@ main[data-tela=explorar] .res-lista{max-height:none;overflow:visible}
 .pres{border:1px solid var(--lin);background:var(--card);border-radius:12px;padding:12px;font:inherit;text-align:left;cursor:pointer;color:var(--ink)}
 .pres.on{background:#E6F6EC;border-color:#3BA55C;color:#1E6B37;font-weight:700}
 html[data-tema="escuro"] .pres.on{background:#173325;color:#BFE3CD}
+
+.etapas{display:flex;flex-wrap:wrap;gap:6px}
+.etapa{border:1px solid var(--lin);background:var(--card);border-radius:999px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer;color:var(--ink)}
+.etapa:disabled{cursor:default;opacity:.85}
+.etapa.on{background:#E6F6EC;border-color:#3BA55C;color:#1E6B37;font-weight:600}
+html[data-tema="escuro"] .etapa.on{background:#173325;color:#BFE3CD}
+.barra{height:6px;background:var(--lin);border-radius:999px;overflow:hidden}.barra i{display:block;height:100%;background:var(--az)}
+.passo{margin-bottom:10px}.passo.feito{opacity:.75}

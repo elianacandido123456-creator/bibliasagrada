@@ -343,6 +343,8 @@
     else if (h === 'oracao') oracaoTela();
     else if (h === 'testemunhos') testemunhosTela();
     else if (h === 'celula') celulaTela();
+    else if (h === 'passos') passosTela();
+    else if (h === 'discipulado') discipuladoTela();
     else if (h === 'explorar') explorar();
     else if (h === 'conta') conta();
     else inicio();
@@ -1023,14 +1025,18 @@
   }
 
   // ---------------- vida da igreja: recados (com aviso de novo), agenda, oração e testemunhos ----------------
-  let recados = null, recadosLidos = new Set(), agendaIg = null, minhaCel = null;
+  let recados = null, recadosLidos = new Set(), agendaIg = null, minhaCel = null, meusPassos = null, meuDisc = null;
   async function carregarIgrejaVida() {
-    const [r, l, a, ce] = await Promise.all([
+    const [r, l, a, ce, ps, dc] = await Promise.all([
       sb.from('recados').select('id,titulo,texto,autor_nome,publico,publicar_em,expira_em').order('publicar_em', { ascending: false }).limit(50),
       sb.from('recados_lidos').select('recado_id'),
       sb.from('agenda').select('id,titulo,local,dia_semana,data,hora,ativo'),
-      sb.rpc('minha_celula_info')
+      sb.rpc('minha_celula_info'),
+      sb.rpc('integracao_situacao', { p_membro: membro.id }),
+      sb.rpc('meu_discipulado')
     ]);
+    if (!ps.error) meusPassos = ps.data || [];
+    if (!dc.error) meuDisc = (dc.data || [])[0] || null;
     if (!ce.error) { minhaCel = (ce.data || [])[0] || null; LS.set('bs-celula', minhaCel); } else minhaCel = LS.get('bs-celula', null);
     if (!r.error) { recados = (r.data || []).filter(x => new Date(x.publicar_em) <= new Date()); LS.set('bs-recados', recados); } else recados = LS.get('bs-recados', []);
     if (!l.error) recadosLidos = new Set((l.data || []).map(x => x.recado_id));
@@ -1119,6 +1125,29 @@
     $('fTes').onsubmit = async e => { e.preventDefault();
       const { error: er } = await sb.from('testemunhos').insert({ igreja_id: membro.igreja_id, user_id: uid, nome: membro.nome, titulo: $('tsT').value.trim(), texto: $('tsX').value.trim() });
       if (er) { $('tsErro').textContent = 'Não foi possível enviar: ' + er.message; return; } alert('Obrigado! A liderança vai ler o seu testemunho. 🙌'); testemunhosTela(); };
+  }
+
+  // ---------------- 🌱 primeiros passos e 🤝 meu discipulado ----------------
+  async function passosTela() {
+    if (meusPassos === null) await carregarIgrejaVida();
+    const ps = meusPassos || [], ok = ps.filter(x => x.feito).length;
+    const ajuda = { acesso: '', estudo: '<a href="#plano">Escolher um plano →</a>', celula: minhaCel ? '<a href="#celula">Ver minha célula →</a>' : 'Fale com seu líder para encontrar uma célula perto de você.', discipulado: 'Seu líder vai indicar alguém para caminhar com você.', manual: '' };
+    app.innerHTML = topoIg('Primeiros passos') + `<h1>🌱 Primeiros passos</h1><p class="mut">${ok} de ${ps.length} concluídos. Cada passo é marcado pela liderança ou automaticamente.</p>
+      <div class="barra" style="margin:0 0 14px"><i style="width:${ps.length ? ok / ps.length * 100 : 0}%"></i></div>
+      ${ps.map(x => `<div class="card passo${x.feito ? ' feito' : ''}"><b>${x.feito ? '✅' : '⬜'} ${esc(x.titulo)}</b>${x.descricao ? `<p class="mut" style="margin:4px 0 0">${esc(x.descricao)}</p>` : ''}${!x.feito && ajuda[x.tipo] ? `<p style="margin:6px 0 0;font-size:14px">${ajuda[x.tipo]}</p>` : ''}</div>`).join('') || '<p class="mut">A igreja ainda não definiu os primeiros passos.</p>'}`;
+  }
+  async function discipuladoTela() {
+    if (meuDisc === null) await carregarIgrejaVida();
+    const d = meuDisc;
+    if (!d) { app.innerHTML = topoIg('Meu discipulado') + '<p class="mut">Você ainda não tem um discipulador. Converse com o seu líder.</p>'; return; }
+    const { data: enc } = await sb.from('discipulado_encontros').select('data,tema,combinado').eq('discipulado_id', d.id).order('data', { ascending: false });
+    const tel = d.discipulador_tel ? String(d.discipulador_tel).replace(/\D/g, '') : '';
+    app.innerHTML = topoIg('Meu discipulado') + `<h1>🤝 Meu discipulado</h1>
+      <div class="card"><p style="margin:0"><b>${esc(d.discipulador)}</b> caminha com você desde ${new Date(d.inicio + 'T12:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })}.</p>
+        ${tel ? `<a class="btn pri" style="margin-top:10px" target="_blank" rel="noopener" href="https://api.whatsapp.com/send?phone=${tel}">💬 Falar no WhatsApp</a>` : ''}
+        ${d.estudo && C.paginas[d.estudo] ? `<p style="margin:12px 0 0">📖 Estudando juntos: <a href="#p-${esc(d.estudo)}">${esc(C.paginas[d.estudo].titulo)}</a></p>` : ''}</div>
+      <p class="dia-vers">"E o que de mim ouviste entre muitas testemunhas, confia-o a pessoas fiéis, que sejam competentes para ensinar também a outros" (${BS_BIBLIA.linkar('2 Timóteo 2:2')}).</p>
+      <h2>Nossos encontros</h2>${(enc || []).map(e => `<div class="card" style="margin-bottom:10px"><small class="mut">${new Date(e.data + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' })}</small>${e.tema ? `<h3 style="margin:4px 0">${esc(e.tema)}</h3>` : ''}${e.combinado ? `<p class="dia-prat" style="margin:6px 0 0">✅ ${esc(e.combinado)}</p>` : ''}</div>`).join('') || '<p class="mut">Ainda não há encontros registrados.</p>'}`;
   }
 
   // ---------------- 🏠 minha célula: informações, modo condução e presença em 1 minuto ----------------
@@ -1278,6 +1307,8 @@
       <section class="igreja-capa"><div class="igreja-logo" id="igLogo">⛪</div><h1>${esc(igreja.nome)}</h1>${igreja.cidade ? `<p class="mut">${esc(igreja.cidade)}</p>` : ''}</section>
       <div class="ig-grade">
         <a class="ig-bt" href="#recados"><span>📣</span><b>Recados</b>${n ? `<i class="badge">${n}</i>` : ''}</a>
+        ${meusPassos && meusPassos.length && meusPassos.some(x => !x.feito) ? `<a class="ig-bt" href="#passos"><span>🌱</span><b>Primeiros passos</b><small>${meusPassos.filter(x => x.feito).length} de ${meusPassos.length} concluídos</small></a>` : ''}
+        ${meuDisc ? `<a class="ig-bt" href="#discipulado"><span>🤝</span><b>Meu discipulado</b><small>com ${esc(meuDisc.discipulador)}</small></a>` : ''}
         ${minhaCel ? `<a class="ig-bt" href="#celula"><span>🏠</span><b>${minhaCel.sou_lider ? 'Minha célula (líder)' : 'Minha célula'}</b><small>${esc(minhaCel.nome)}</small></a>` : ''}
         <a class="ig-bt" href="#agenda"><span>📅</span><b>Agenda</b>${ev ? `<small>${esc(ev.a.titulo)} · ${esc(quandoEv(ev.d))}</small>` : ''}</a>
         <a class="ig-bt" href="#oracao"><span>🙏</span><b>Oração</b><small>Pedir e orar uns pelos outros</small></a>
