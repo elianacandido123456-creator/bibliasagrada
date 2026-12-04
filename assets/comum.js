@@ -188,6 +188,64 @@
       try { localStorage.setItem(k, JSON.stringify({ u: data.signedUrl, exp: Date.now() + 82800e3 })); } catch (e) {} return data.signedUrl; } catch (e) { return null; }
   }
   const esquecerUrl = caminho => { try { localStorage.removeItem('bs-url:' + caminho); } catch (e) {} };
+  // link temporário de qualquer bucket privado (anexos, inscricoes, infantil); "baixar" força o download com o nome
+  async function urlDe(bucket, caminho, baixar) {
+    if (!caminho) return null;
+    try { const { data, error } = await sb.storage.from(bucket).createSignedUrl(caminho, 3600, baixar ? { download: baixar } : undefined); return error ? null : data.signedUrl; } catch (e) { return null; }
+  }
+  // carrega um script só quando precisa (leitor de QR, gerador de QR, leitor de PDF)
+  const scripts = {};
+  const carregarScript = src => scripts[src] || (scripts[src] = new Promise((ok, erro) => { const t = document.createElement('script'); t.src = src; t.onload = ok; t.onerror = () => { delete scripts[src]; erro(new Error('Não foi possível carregar: ' + src)); }; document.head.appendChild(t); }));
+  // QR Code em SVG
+  async function qrSvg(texto, px = 240) {
+    await carregarScript('assets/lib/qrcode.js');
+    const q = window.qrcode(0, 'M'); q.addData(String(texto)); q.make();
+    const n = q.getModuleCount(), m = 4, t = n + m * 2; let d = '';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + m} ${y + m}h1v1h-1z`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${t} ${t}" width="${px}" height="${px}" shape-rendering="crispEdges" role="img" aria-label="QR Code"><rect width="${t}" height="${t}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+  }
+  // leitor de QR pela câmera: devolve uma função para parar
+  async function lerQR(caixa, aoLer) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Este navegador não abre a câmera. Digite o código.');
+    const usaNativo = 'BarcodeDetector' in window;
+    if (!usaNativo) await carregarScript('assets/lib/jsQR.js');
+    const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    caixa.innerHTML = '<video playsinline muted style="width:100%;border-radius:14px;background:#000"></video>';
+    const v = caixa.querySelector('video'); v.srcObject = st; await v.play();
+    const det = usaNativo ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null, cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+    let parar = false, ultimo = '', quando = 0;
+    const laco = async () => {
+      if (parar) return;
+      try {
+        let txt = null;
+        if (v.readyState >= 2) {
+          if (det) { const r = await det.detect(v); txt = r[0] && r[0].rawValue; }
+          else { cv.width = v.videoWidth; cv.height = v.videoHeight; cx.drawImage(v, 0, 0); const im = cx.getImageData(0, 0, cv.width, cv.height); const r = window.jsQR(im.data, im.width, im.height, { inversionAttempts: 'dontInvert' }); txt = r && r.data; }
+        }
+        if (txt && (txt !== ultimo || Date.now() - quando > 4000)) { ultimo = txt; quando = Date.now(); if (navigator.vibrate) navigator.vibrate(80); aoLer(txt); }
+      } catch (e) {}
+      setTimeout(laco, 250);
+    };
+    laco();
+    return () => { parar = true; st.getTracks().forEach(t => t.stop()); caixa.innerHTML = ''; };
+  }
+  // CEP → endereço (ViaCEP, gratuito)
+  async function buscarCep(cep) {
+    const c = String(cep || '').replace(/\D/g, ''); if (c.length !== 8) return null;
+    try { const r = await fetch(`https://viacep.com.br/ws/${c}/json/`); const j = await r.json(); if (j.erro) return null;
+      return { logradouro: j.logradouro || '', bairro: j.bairro || '', cidade: j.localidade || '', uf: j.uf || '' }; } catch (e) { return null; }
+  }
+  // campo de foto: "Tirar foto" abre a câmera do celular; a foto é reduzida no aparelho antes de enviar
+  const campoFoto = (id, rotulo) => `<div class="campo-foto" id="${id}"><div class="cf-prev" aria-hidden="true">📷</div><div class="linha-acoes">
+      <label class="btn peq" style="cursor:pointer">📷 Tirar foto<input type="file" accept="image/*" capture="user" hidden data-cf></label>
+      <label class="btn peq" style="cursor:pointer">🖼️ Escolher da galeria<input type="file" accept="image/*" hidden data-cf></label></div>${rotulo ? `<small class="mut">${rotulo}</small>` : ''}</div>`;
+  function ligarCampoFoto(id, max = 480) {
+    const box = document.getElementById(id); let blob = null;
+    box.querySelectorAll('[data-cf]').forEach(inp => inp.onchange = async e => { const f = e.target.files[0]; if (!f) return;
+      try { blob = await redimensionar(f, max, 'image/jpeg'); const pv = box.querySelector('.cf-prev'); pv.textContent = ''; pv.style.backgroundImage = `url("${URL.createObjectURL(blob)}")`; pv.classList.add('on'); }
+      catch (err) { alert(err.message); } e.target.value = ''; });
+    return { blob: () => blob };
+  }
   async function enviarImagem(caminho, blob, tipo) {
     const { error } = await sb.storage.from('igrejas').upload(caminho, blob, { upsert: true, contentType: tipo, cacheControl: '3600' });
     if (error) throw new Error(error.message); esquecerUrl(caminho); return caminho;
@@ -254,5 +312,5 @@
     return conteudo;
   }
 
-  window.BS = { sb, VERSAO, registrarErro, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, diasDesde, quando, mudarFonte, mudarTema, CORES_IGREJA, aplicarCorIgreja, redimensionar, urlArquivo, esquecerUrl, enviarImagem, carregarConteudo, carregarArquivo, montarAlias, lembrar, setLembrar };
+  window.BS = { sb, VERSAO, registrarErro, urlDe, carregarScript, qrSvg, lerQR, buscarCep, campoFoto, ligarCampoFoto, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, diasDesde, quando, mudarFonte, mudarTema, CORES_IGREJA, aplicarCorIgreja, redimensionar, urlArquivo, esquecerUrl, enviarImagem, carregarConteudo, carregarArquivo, montarAlias, lembrar, setLembrar };
 })();

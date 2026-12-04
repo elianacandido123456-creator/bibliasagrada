@@ -156,6 +156,8 @@
     carregarIgrejaVida();
     if (m.papel === 'admin' || m.papel === 'lider') { const ba = $('btAdmin'); ba.classList.remove('oculto'); if (m.papel === 'lider') { ba.textContent = 'Área do líder'; ba.title = 'Área do líder'; } }
     if (m.papel === 'lider' && !LS.get('bs-tut-lider', 0)) setTimeout(tutorialLider, 1200);
+    $('btSino').classList.remove('oculto'); contarAlertas(); setInterval(() => { if (document.visibilityState === 'visible') contarAlertas(); }, 60000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') contarAlertas(); });
     $('btConta').classList.remove('oculto');
     try { C = await carregarConteudo(); } catch (e) { app.innerHTML = `<p class="erro">${esc(e.message)}</p>`; return; }
     for (const [sl, p] of Object.entries(C.paginas)) {
@@ -402,6 +404,7 @@
   let rotaAnterior = '', buscaPendente = null;
   function rota() {
     const h = decodeURIComponent(location.hash.slice(1)) || 'inicio';
+    if (h !== 'sala' && typeof salaParar === 'function') { salaParar(); salaParar = null; }
     if (h === 'biblia' && rotaAnterior !== 'biblia') { livroAberto = null; capAtual = null; buscaBib = buscaPendente || ''; resBusca = null; vezBusca++; }
     rotaAnterior = h;
     if (h.startsWith('t-')) trilha(h.slice(2));
@@ -421,6 +424,10 @@
     else if (h === 'celula') celulaTela();
     else if (h === 'passos') passosTela();
     else if (h === 'discipulado') discipuladoTela();
+    else if (h === 'alertas') alertasTela();
+    else if (h === 'filhos') filhosTela();
+    else if (h === 'sala') salaTela();
+    else if (h.startsWith('x-')) textoPlanoTela(h.slice(2));
     else if (h === 'explorar') explorar();
     else if (h === 'conta') conta();
     else inicio();
@@ -854,7 +861,7 @@
   const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / DIA);
   const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return diaLocal(d); };
   const dataBR = iso => new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
-  const feitoItem = it => it.t === 'p' ? lidos.has(it.v) : capsLidos.has(it.v);
+  const feitoItem = it => it.t === 'p' ? lidos.has(it.v) : it.t === 'x' ? lidos.has('x:' + it.v) : capsLidos.has(it.v);
   const ritmoTxt = d => d % 30 === 0 && d >= 60 ? (d / 30) + ' meses' : d === 30 || d === 31 ? '1 mês' : d === 7 ? '1 semana' : d % 7 === 0 ? (d / 7) + ' semanas' : d + ' dias';
 
   // "Como estou hoje?": versículos para o momento (só o texto bíblico) + jornada ligada.
@@ -901,7 +908,7 @@
   function catalogo() {
     const B = window.BS_BIBLIA, pub = s => C.paginas[s] && C.paginas[s].publicado !== false;
     return planosIgreja.map(p => ({ id: 'igreja:' + p.id, grupo: 'igreja', titulo: p.titulo, desc: p.descricao,
-      itens: (p.itens || []).filter(it => it.t === 'c' ? B.INFO[String(it.v).split('.')[0]] : pub(it.v)), ritmos: [p.dias] }))
+      itens: (p.itens || []).filter(it => it.t === 'x' || (it.t === 'c' ? B.INFO[String(it.v).split('.')[0]] : pub(it.v))), ritmos: [p.dias] }))
       .concat(BS_PLANOS.catalogo(C).filter(x => !x.oculto));
   }
 
@@ -918,9 +925,10 @@
     const hoje = pend.filter(it => it.i < esperado).slice(0, porDia);
     return { pl, n, D, dia, esperado, porDia, feitos, pend, atrasados, hoje: hoje.length ? hoje : pend.slice(0, porDia), fim: somaDias(meuPlano.inicio, D - 1) };
   }
-  const nomeItem = it => it.t === 'p' ? (C.paginas[it.v] ? C.paginas[it.v].titulo : it.v) : BS_BIBLIA.nomeCap(it.v);
+  const nomeItem = it => it.t === 'p' ? (C.paginas[it.v] ? C.paginas[it.v].titulo : it.v) : it.t === 'x' ? it.n || 'Leitura' : BS_BIBLIA.nomeCap(it.v);
   const linhaItem = it => {
     const f = feitoItem(it);
+    if (it.t === 'x') return `<a class="passo2${f ? ' feito' : ''}" href="#x-${esc(it.v)}"><span class="l"><span class="n">${f ? IC.ok : '•'}</span><span class="t"><small>Leitura</small><b>${esc(nomeItem(it))}</b></span>${IC.seta}</span></a>`;
     return it.t === 'p'
       ? `<a class="passo2${f ? ' feito' : ''}" href="#p-${it.v}"><span class="l"><span class="n">${f ? IC.ok : '•'}</span><span class="t"><small>Estudo</small><b>${esc(nomeItem(it))}</b></span>${IC.seta}</span></a>`
       : `<button type="button" class="passo2${f ? ' feito' : ''}" data-cap="${it.v}" style="width:100%;text-align:left;cursor:pointer;font:inherit"><span class="l"><span class="n">${f ? IC.ok : '•'}</span><span class="t"><small>Leitura bíblica</small><b>${esc(nomeItem(it))}</b></span>${IC.seta}</span></button>`;
@@ -1104,7 +1112,7 @@
   let recados = null, recadosLidos = new Set(), agendaIg = null, minhaCel = null, meusPassos = null, meuDisc = null, meusPedidos = [], meuPerfil = null;
   async function carregarIgrejaVida() {
     const [r, l, a, ce, ps, dc] = await Promise.all([
-      sb.from('recados').select('id,titulo,texto,autor_nome,publico,publicar_em,expira_em').order('publicar_em', { ascending: false }).limit(50),
+      sb.from('recados').select('*').order('publicar_em', { ascending: false }).limit(50),
       sb.from('recados_lidos').select('recado_id'),
       sb.from('agenda').select('*'),
       sb.rpc('minha_celula_info'),
@@ -1188,10 +1196,185 @@
     const novos = new Set(naoLidos().map(r => r.id));
     app.innerHTML = topoIg('Recados') + `<h1>📣 Recados</h1>${(recados || []).length ? (recados || []).map(r => `<article class="card recado${novos.has(r.id) ? ' novo' : ''}">
       <small class="mut">${novos.has(r.id) ? '<b class="rc-novo">NOVO</b> · ' : ''}${esc(r.autor_nome)} · ${new Date(r.publicar_em).toLocaleString('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>
-      <h3>${esc(r.titulo)}</h3>${r.texto ? `<p style="white-space:pre-wrap">${esc(r.texto)}</p>` : ''}</article>`).join('') : '<p class="mut">Nenhum recado por enquanto.</p>'}`;
+      <h3>${esc(r.titulo)}</h3>${r.texto ? `<p style="white-space:pre-wrap">${esc(r.texto)}</p>` : ''}${htmlAnexos(r)}</article>`).join('') : '<p class="mut">Nenhum recado por enquanto.</p>'}`;
+    ligarAnexos(app);
     if (novos.size) { const regs = [...novos].map(id => ({ recado_id: id, user_id: uid }));
       sb.from('recados_lidos').upsert(regs, { ignoreDuplicates: true }).then(() => {}, () => {}); novos.forEach(id => recadosLidos.add(id)); pintarIgrejaVida(); }
   }
+  // anexos do recado: "Ver" e "Baixar" geram um link temporário só quando a pessoa toca (a tela fica leve)
+  const htmlAnexos = r => (r.anexos || []).length ? `<div class="anexos">${r.anexos.map((a, i) => `<span class="anexo">${/pdf/.test(a.tipo) ? '📄' : '🖼️'} <span>${esc(a.nome)}</span>
+      <button class="btn peq" data-anv="${esc(a.path)}">Ver</button><button class="btn peq" data-anb="${esc(a.path)}" data-nome="${esc(a.nome)}">⬇️ Baixar</button></span>`).join('')}</div>`
+    : r.anexos_removidos ? '<p class="mut" style="font-size:13px">📎 Os anexos deste recado já foram removidos.</p>' : '';
+  function ligarAnexos(raiz) {
+    raiz.querySelectorAll('[data-anv]').forEach(b => b.onclick = async () => { const u = await BS.urlDe('anexos', b.dataset.anv); if (u) window.open(u, '_blank', 'noopener'); else alert('O anexo não está mais disponível.'); });
+    raiz.querySelectorAll('[data-anb]').forEach(b => b.onclick = async () => { const u = await BS.urlDe('anexos', b.dataset.anb, b.dataset.nome); if (u) location.href = u; else alert('O anexo não está mais disponível.'); });
+  }
+
+  // ---------------- 🔔 central de alertas: tudo o que chegou, de uma vez ----------------
+  let alertasNovos = 0;
+  async function contarAlertas() {
+    if (!membro) return; const { count, error } = await sb.from('alertas').select('id', { count: 'exact', head: true }).eq('lido', false);
+    if (error) return; alertasNovos = count || 0; const b = $('bdSino'); if (b) { b.textContent = alertasNovos > 99 ? '99+' : alertasNovos; b.classList.toggle('oculto', !alertasNovos); }
+  }
+  async function alertasTela() {
+    app.innerHTML = '<h1>🔔 Alertas</h1><p class="mut">Carregando…</p>';
+    const { data, error } = await sb.from('alertas').select('*').order('criado_em', { ascending: false }).limit(300);
+    if (error) { app.innerHTML = '<h1>🔔 Alertas</h1><p class="mut">Disponível em breve.</p>'; return; }
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0); const sem = new Date(hoje - 6 * 864e5);
+    const novos = data.filter(a => !a.lido), lidos = data.filter(a => a.lido);
+    const grupo = (t, l) => l.length ? `<h3 style="margin:16px 0 8px">${t}</h3>${l.map(item).join('')}` : '';
+    const item = a => `<a class="alerta-it${a.lido ? '' : ' novo'}" href="${esc(a.url || '#alertas')}" data-al="${a.id}"><span style="flex:1"><b>${esc(a.titulo)}</b>${a.corpo ? `<small>${esc(a.corpo)}</small>` : ''}<small>${esc(new Date(a.criado_em).toLocaleString('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</small></span>${a.lido ? '' : '<b class="rc-novo">NOVO</b>'}</a>`;
+    app.innerHTML = `<h1>🔔 Alertas</h1><p class="mut">Tudo o que chegou no seu celular fica aqui por um tempo, mesmo que você tenha apagado a notificação.</p>
+      ${data.length ? `<div class="linha-acoes">${novos.length ? '<button class="btn pri peq" id="alTodos">Marcar todos como lidos</button>' : ''}${lidos.length ? '<button class="btn peq" id="alLimpar">Limpar os lidos</button>' : ''}</div>` : ''}
+      ${novos.length ? grupo(`Não lidos (${novos.length})`, novos) : ''}
+      ${grupo('Hoje', lidos.filter(a => new Date(a.criado_em) >= hoje))}${grupo('Esta semana', lidos.filter(a => new Date(a.criado_em) < hoje && new Date(a.criado_em) >= sem))}${grupo('Mais antigos', lidos.filter(a => new Date(a.criado_em) < sem))}
+      ${data.length ? '' : '<p class="mut">Nenhum alerta por enquanto. 🙌</p>'}`;
+    app.querySelectorAll('[data-al]').forEach(el => el.addEventListener('click', ev => { const a = data.find(x => String(x.id) === el.dataset.al);
+      if (a && !a.lido) sb.from('alertas').update({ lido: true }).eq('id', a.id).then(contarAlertas);
+      if (a && /^admin\.html/.test(a.url)) { ev.preventDefault(); location.href = a.url; } }));
+    if ($('alTodos')) $('alTodos').onclick = async () => { await sb.from('alertas').update({ lido: true }).eq('lido', false); await contarAlertas(); alertasTela(); };
+    if ($('alLimpar')) $('alLimpar').onclick = async () => { if (!confirm('Apagar os alertas já lidos?')) return; await sb.from('alertas').delete().eq('lido', true); alertasTela(); };
+  }
+
+  // ---------------- 🧸 Ministério Infantil: pais ----------------
+  const idadeDe = n => { const d = new Date(n + 'T12:00'), h = new Date(); let a = h.getFullYear() - d.getFullYear(); if (h < new Date(h.getFullYear(), d.getMonth(), d.getDate())) a--; return a; };
+  const soEquipeInfantil = () => membro && (membro.papel === 'admin' || (membro.papel === 'lider' && (membro.permissoes || []).includes('infantil')));
+  async function filhosTela() {
+    app.innerHTML = topoIg('Meus filhos') + '<p class="mut">Carregando…</p>';
+    const hj = new Date(); const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const [fR, sR, cR] = await Promise.all([sb.rpc('meus_filhos'), sb.from('infantil_sessoes').select('*').gte('data', ymd(hj)).lte('data', ymd(new Date(Date.now() + 14 * 864e5))).order('data').order('hora'),
+      sb.from('infantil_checkins').select('id,sessao_id,crianca_id,status,codigo,curto')]);
+    if (fR.error) { app.innerHTML = topoIg('Meus filhos') + '<p class="mut">Disponível em breve.</p>'; return; }
+    const filhos = fR.data || [], sess = sR.data || [], chk = cR.data || [];
+    app.innerHTML = topoIg('Meus filhos') + `<h1>🧸 Meus filhos</h1><p class="mut">Cadastre seus filhos para o Ministério Infantil. No dia do culto, gere o QR Code e mostre na sala. Na saída, mostre o mesmo QR.</p>
+      ${filhos.map(f => { const al = [f.alergias && '⚠️ Alergia: ' + f.alergias, f.atencao && '💛 ' + f.atencao].filter(Boolean);
+        return `<div class="card" style="margin-bottom:12px"><div class="linha-acoes" style="flex-wrap:nowrap;align-items:flex-start"><div class="foto-cri" style="width:64px;height:64px;font-size:26px" ${f.foto ? `data-fc="${esc(f.foto)}"` : ''}>🧒</div>
+          <div style="flex:1"><b>${esc(f.nome)}</b><br><span class="mut">${idadeDe(f.nascimento)} anos · ${esc(f.responsaveis || '')}</span>${al.map(t => `<div class="mut" style="font-size:13px">${esc(t)}</div>`).join('')}</div><button class="btn peq" data-edf="${f.id}">✏️</button></div>
+          ${sess.length ? `<div class="lista" style="margin-top:10px">${sess.map(s => { const c = chk.find(x => x.sessao_id === s.id && x.crianca_id === f.id);
+            return `<div class="item" style="cursor:default"><span style="flex:1"><b>${esc(s.titulo)}</b><br><span class="mut">${new Date(s.data + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' })} · ${String(s.hora).slice(0, 5)}${c ? ' · ' + ({ reservado: 'QR gerado', presente: '✅ na sala', saiu: '👋 já saiu' })[c.status] : ''}</span></span>
+              <button class="btn ${c ? '' : 'pri '}peq" data-qr="${s.id}" data-f="${f.id}">${c ? 'Ver QR' : 'Fazer check-in'}</button></div>`; }).join('')}</div>` : '<p class="mut" style="margin:10px 0 0;font-size:13px">Nenhum culto com Ministério Infantil nos próximos 14 dias.</p>'}</div>`; }).join('')}
+      <button class="btn pri" id="fNovo">+ Cadastrar filho(a)</button>`;
+    app.querySelectorAll('[data-fc]').forEach(el => BS.urlDe('infantil', el.dataset.fc).then(u => { if (u) { el.style.backgroundImage = `url("${u}")`; el.textContent = ''; } }));
+    $('fNovo').onclick = () => formFilho(null);
+    app.querySelectorAll('[data-edf]').forEach(b => b.onclick = () => formFilho(filhos.find(f => f.id === b.dataset.edf)));
+    app.querySelectorAll('[data-qr]').forEach(b => b.onclick = async () => { b.disabled = true;
+      const { data, error } = await sb.rpc('infantil_reservar', { p_sessao: b.dataset.qr, p_crianca: b.dataset.f }); b.disabled = false;
+      if (error) return alert(error.message); const r = data[0], f = filhos.find(x => x.id === b.dataset.f), s = sess.find(x => x.id === b.dataset.qr);
+      app.innerHTML = topoIg('Check-in', '#filhos') + `<div style="text-align:center"><h1 style="margin-bottom:4px">${esc(f.nome.split(' ')[0])}</h1><p class="mut">${esc(s.titulo)} · ${new Date(s.data + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })} · ${String(s.hora).slice(0, 5)}</p>
+        <div class="qr-box">${await BS.qrSvg(r.codigo, 260)}</div><div class="qr-cod">${esc(r.curto)}</div>
+        <p class="mut">Mostre este QR na entrada da sala. <b>Na saída, mostre o mesmo QR</b> para buscar ${esc(f.nome.split(' ')[0])}.<br>Se a câmera não ler, diga o código acima.</p></div>`; });
+  }
+  function formFilho(f) {
+    const p = f || {}, aut = (p.autorizados || []).concat([{}, {}]).slice(0, Math.max(2, (p.autorizados || []).length + 1));
+    app.innerHTML = topoIg(f ? 'Editar' : 'Cadastrar filho(a)', '#filhos') + `<h1>${f ? '✏️ ' + esc(p.nome) : '🧸 Cadastrar filho(a)'}</h1>
+      <form id="fFilho" class="card">${BS.campoFoto('ffFoto', 'Ajuda a equipe a reconhecer a criança.')}
+        <label for="ffN">Nome completo</label><input id="ffN" maxlength="120" required value="${esc(p.nome || '')}">
+        <div class="grade"><div><label for="ffD">Nascimento</label><input id="ffD" type="date" required value="${esc(p.nascimento || '')}"></div>
+          <div><label for="ffS">Sexo</label><select id="ffS"><option value="">—</option><option value="F" ${p.sexo === 'F' ? 'selected' : ''}>Menina</option><option value="M" ${p.sexo === 'M' ? 'selected' : ''}>Menino</option></select></div>
+          ${f ? '' : `<div><label for="ffP">Você é</label><select id="ffP"><option>Mãe</option><option>Pai</option><option>Avó</option><option>Avô</option><option>Responsável</option></select></div>`}</div>
+        <label for="ffA">⚠️ Alergias (alimentos, remédios…)</label><input id="ffA" maxlength="600" value="${esc(p.alergias || '')}" placeholder="Ex.: amendoim, dipirona · deixe em branco se não tiver">
+        <label for="ffR">Restrições alimentares</label><input id="ffR" maxlength="600" value="${esc(p.restricoes || '')}">
+        <label for="ffM">Medicamentos de uso contínuo</label><input id="ffM" maxlength="600" value="${esc(p.medicamentos || '')}">
+        <label for="ffT">💛 Precisa de atenção especial?</label><textarea id="ffT" maxlength="800" style="min-height:60px" placeholder="Ex.: autismo, TDAH, medo de barulho alto… o que ajuda a equipe a cuidar bem">${esc(p.atencao || '')}</textarea>
+        <label>Quem mais pode buscar (além de vocês)</label>${aut.map((a, i) => `<div class="grade" data-aut><input placeholder="Nome" maxlength="80" value="${esc(a.nome || '')}"><input placeholder="Parentesco" maxlength="40" value="${esc(a.parentesco || '')}"><input placeholder="WhatsApp" inputmode="tel" value="${esc(a.telefone || '')}"></div>`).join('')}
+        ${f ? '' : '<label class="perm" style="margin-top:10px"><input type="checkbox" id="ffC"><span>Autorizo a igreja a guardar estes dados para cuidar do meu filho(a) no Ministério Infantil.<small>Só a equipe do Infantil e os responsáveis veem.</small></span></label>'}
+        <p class="erro" id="ffErro"></p><button class="btn pri" style="width:100%">Salvar</button></form>
+      ${f ? `<div class="card" style="margin-top:12px"><b>Adicionar outro responsável</b><p class="mut" style="margin:4px 0">Pai ou mãe que também é membro e usa o app.</p><div class="grade"><input id="ffRT" inputmode="tel" placeholder="WhatsApp"><input id="ffRP" placeholder="Parentesco (ex.: Pai)" maxlength="40"></div><button class="btn peq" id="ffRAdd" style="margin-top:6px">Adicionar</button> <span class="okmsg" id="ffROk"></span></div>` : ''}`;
+    const foto = BS.ligarCampoFoto('ffFoto', 480);
+    if (p.foto) BS.urlDe('infantil', p.foto).then(u => { const pv = document.querySelector('#ffFoto .cf-prev'); if (u && pv) { pv.style.backgroundImage = `url("${u}")`; pv.textContent = ''; } });
+    $('fFilho').onsubmit = async e => {
+      e.preventDefault(); const bt = e.target.querySelector('button.pri'), err = t => { $('ffErro').textContent = t; bt.disabled = false; };
+      if (!f && !$('ffC').checked) return err('Para cadastrar, marque a autorização de uso dos dados.');
+      bt.disabled = true;
+      const dados = { nome: $('ffN').value.trim(), nascimento: $('ffD').value, sexo: $('ffS').value, alergias: $('ffA').value.trim(), restricoes: $('ffR').value.trim(), medicamentos: $('ffM').value.trim(),
+        atencao: $('ffT').value.trim(), obs: p.obs || '', consentimento: f ? true : $('ffC').checked, parentesco: $('ffP') ? $('ffP').value : '',
+        autorizados: [...document.querySelectorAll('[data-aut]')].map(l => { const [n, pa, t] = l.querySelectorAll('input'); return { nome: n.value.trim(), parentesco: pa.value.trim(), telefone: t.value }; }).filter(a => a.nome.length >= 2) };
+      const { data: id, error } = await sb.rpc('salvar_crianca', { p_id: f ? f.id : null, p: dados });
+      if (error) return err(error.message);
+      if (foto.blob()) { const cam = `${membro.igreja_id}/${id}.jpg`; const { error: e2 } = await sb.storage.from('infantil').upload(cam, foto.blob(), { upsert: true, contentType: 'image/jpeg' });
+        if (!e2) await sb.rpc('salvar_foto_crianca', { p_crianca: id, p_foto: cam }); }
+      location.hash = '#filhos'; filhosTela();
+    };
+    if ($('ffRAdd')) $('ffRAdd').onclick = async () => { const { data, error } = await sb.rpc('adicionar_responsavel', { p_crianca: f.id, p_tel: $('ffRT').value, p_parentesco: $('ffRP').value.trim() });
+      $('ffROk').textContent = error ? error.message : '✓ ' + data + ' agora também é responsável.'; };
+  }
+
+  // ---------------- 🧸 Modo sala (equipe do Infantil): lê o QR com a câmera ----------------
+  let salaSessao = null, salaParar = null, salaFila = LS.get('bs-sala-fila', []);
+  async function salaSync() {
+    if (!salaFila.length || !navigator.onLine) return;
+    const resto = [];
+    for (const op of salaFila) { const { error } = await sb.rpc(op.fn, op.args); if (error && /fetch|network|Failed/i.test(error.message)) resto.push(op); }
+    salaFila = resto; LS.set('bs-sala-fila', salaFila);
+  }
+  window.addEventListener('online', salaSync); setInterval(salaSync, 20000);
+  async function salaRpc(fn, args) {
+    try { const { error } = await sb.rpc(fn, args); if (error && /fetch|network|Failed/i.test(error.message)) throw error; return error; }
+    catch (e) { salaFila.push({ fn, args }); LS.set('bs-sala-fila', salaFila); return null; }   // sem internet: guarda e envia depois
+  }
+  async function salaTela() {
+    if (salaParar) { salaParar(); salaParar = null; }
+    if (!soEquipeInfantil()) { app.innerHTML = topoIg('Modo sala') + '<p class="mut">Só a equipe do Ministério Infantil usa esta tela.</p>'; return; }
+    const hj = new Date(); const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const { data: ss, error } = await sb.from('infantil_sessoes').select('*').gte('data', ymd(new Date(Date.now() - 864e5))).lte('data', ymd(new Date(Date.now() + 864e5))).order('data').order('hora');
+    if (error) { app.innerHTML = topoIg('Modo sala') + '<p class="mut">Disponível em breve.</p>'; return; }
+    if (!salaSessao && ss.length === 1) salaSessao = ss[0].id;
+    const s = ss.find(x => x.id === salaSessao);
+    if (!s) { app.innerHTML = topoIg('Modo sala') + `<h1>🧸 Modo sala</h1><p class="mut">Escolha o culto:</p><div class="lista">${ss.map(x => `<button class="item" data-ses="${x.id}" style="width:100%;text-align:left"><span style="flex:1"><b>${esc(x.titulo)}</b><br><span class="mut">${new Date(x.data + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric' })} · ${String(x.hora).slice(0, 5)}</span></span>${IC.seta}</button>`).join('') || '<p class="mut">Nenhum culto do Infantil hoje. Cadastre no Painel → Infantil → Cronograma.</p>'}</div>`;
+      app.querySelectorAll('[data-ses]').forEach(b => b.onclick = () => { salaSessao = b.dataset.ses; salaTela(); }); return; }
+    const { data: lst } = await sb.rpc('infantil_lista', { p_sessao: s.id });
+    const lista = lst || LS.get('bs-sala-' + s.id, []); if (lst) LS.set('bs-sala-' + s.id, lst);
+    const pres = lista.filter(x => x.status === 'presente');
+    app.innerHTML = topoIg('Modo sala') + `<h1 style="margin-bottom:4px">🧸 ${esc(s.titulo)}</h1><p class="mut" style="margin-top:0">${String(s.hora).slice(0, 5)} · ${pres.length} na sala · ${lista.filter(x => x.status === 'saiu').length} já saíram${salaFila.length ? ` · ⏳ ${salaFila.length} aguardando internet` : ''}</p>
+      <div class="linha-acoes"><button class="btn pri" id="slLer">📷 Ler QR Code</button><button class="btn" id="slTroca">Trocar culto</button></div>
+      <div id="slCam" style="margin-top:10px"></div>
+      <form id="slCod" class="linha-acoes" style="margin-top:8px"><input id="slTxt" placeholder="ou digite o código (4 letras)" maxlength="40" style="flex:1;text-transform:uppercase"><button class="btn">OK</button></form>
+      <div id="slRes"></div>
+      <h3>Na sala (${pres.length})</h3><div class="lista">${pres.map(x => `<button class="item" data-cod="${esc(x.codigo)}" style="width:100%;text-align:left"><span style="flex:1"><b>${esc(x.nome)}</b> ${x.tem_alerta ? '⚠️' : ''}<br><span class="mut">${x.idade} anos · ${esc(x.turma || '')}</span></span>${IC.seta}</button>`).join('') || '<p class="mut">Ninguém ainda.</p>'}</div>
+      <h3>Com QR gerado, ainda não chegaram (${lista.filter(x => x.status === 'reservado').length})</h3><p class="mut">${lista.filter(x => x.status === 'reservado').map(x => esc(x.nome.split(' ')[0])).join(', ') || '—'}</p>`;
+    $('slTroca').onclick = () => { salaSessao = null; salaTela(); };
+    app.querySelectorAll('[data-cod]').forEach(b => b.onclick = () => abrir(b.dataset.cod));
+    $('slCod').onsubmit = e => { e.preventDefault(); abrir($('slTxt').value.trim().toUpperCase()); };
+    $('slLer').onclick = async () => {
+      if (salaParar) { salaParar(); salaParar = null; $('slLer').textContent = '📷 Ler QR Code'; return; }
+      try { salaParar = await BS.lerQR($('slCam'), cod => abrir(cod)); $('slLer').textContent = '⏹ Fechar câmera'; } catch (err) { alert(err.message || 'Não foi possível abrir a câmera.'); }
+    };
+    async function abrir(cod) {
+      if (!cod) return;
+      const res = $('slRes'); res.innerHTML = '<p class="mut">Buscando…</p>';
+      let { data, error } = await sb.rpc('infantil_ler', { p_sessao: s.id, p_codigo: cod });
+      let x = data && data[0];
+      if (error && /fetch|network|Failed/i.test(error.message)) { const l = lista.find(y => y.codigo === cod || y.curto === cod); if (l) x = { ...l, checkin_id: l.checkin_id, offline: true, responsaveis: [], autorizados: [] }; error = null; }
+      if (error || !x) { res.innerHTML = `<div class="alerta-cri">❌ ${esc(error ? error.message : 'QR Code não encontrado')}</div>`; return; }
+      const foto = x.foto ? await BS.urlDe('infantil', x.foto) : null;
+      const al = [x.alergias && '⚠️ ALERGIA: ' + x.alergias, x.restricoes && '🍽️ Restrição: ' + x.restricoes, x.medicamentos && '💊 Medicamento: ' + x.medicamentos, x.atencao && '💛 Atenção: ' + x.atencao].filter(Boolean);
+      res.innerHTML = `<div class="card" style="margin-top:12px;border:2px solid var(--az)"><div class="linha-acoes" style="flex-wrap:nowrap;align-items:flex-start"><div class="foto-cri" ${foto ? `style="background-image:url('${esc(foto)}')"` : ''}>${foto ? '' : '🧒'}</div>
+        <div style="flex:1"><h2 style="margin:0">${esc(x.nome)}</h2><p class="mut" style="margin:2px 0">${x.idade} anos · ${esc(x.turma || 'sem turma')} · ${({ reservado: 'chegando', presente: '✅ na sala', saiu: '👋 já saiu' })[x.status]}${x.offline ? ' · sem internet' : ''}</p></div></div>
+        ${al.map(t => `<div class="alerta-cri"><b>${esc(t)}</b></div>`).join('')}
+        ${(x.responsaveis || []).length ? `<p style="margin:8px 0 0"><b>Responsáveis:</b> ${x.responsaveis.map(r => esc(r.nome) + ' (' + esc(r.parentesco) + ')').join(', ')}</p>` : ''}
+        ${(x.autorizados || []).length ? `<p style="margin:4px 0 0"><b>Também podem buscar:</b> ${x.autorizados.map(a => esc(a.nome) + (a.parentesco ? ' (' + esc(a.parentesco) + ')' : '')).join(', ')}</p>` : ''}
+        <div class="linha-acoes" style="margin-top:12px">${x.status === 'reservado' ? '<button class="btn pri" id="slEnt">✅ Confirmar entrada</button>' : ''}${x.status === 'presente' ? '<button class="btn pri" id="slSai">👋 Confirmar saída</button><button class="btn" id="slCh">🚨 Chamar responsável</button>' : ''}</div><p class="erro" id="slErro"></p></div>`;
+      if ($('slEnt')) $('slEnt').onclick = async () => { const e2 = await salaRpc('infantil_entrada', { p_checkin: x.checkin_id, p_turma: x.turma_id || null }); if (e2) return ($('slErro').textContent = e2.message); salaTela(); };
+      if ($('slSai')) $('slSai').onclick = async () => { const com = prompt('Quem veio buscar?', (x.responsaveis[0] || {}).nome || ''); if (com === null) return;
+        const e2 = await salaRpc('infantil_saida', { p_checkin: x.checkin_id, p_com: com }); if (e2) return ($('slErro').textContent = e2.message); salaTela(); };
+      if ($('slCh')) $('slCh').onclick = async () => { const m = prompt('Mensagem para os responsáveis (opcional):', 'Por favor, venha até a sala.'); if (m === null) return;
+        const { error: e2 } = await sb.rpc('infantil_chamar', { p_checkin: x.checkin_id, p_msg: m }); $('slErro').textContent = e2 ? e2.message : '';
+        if (!e2) alert('Os responsáveis foram avisados no celular.'); };
+    }
+  }
+
+  // ---------------- 📄 leitura de plano feito de PDF/texto ----------------
+  async function textoPlanoTela(v) {
+    const [pid, n] = v.split(':'); app.innerHTML = '<p class="mut">Carregando…</p>';
+    const { data, error } = await sb.from('plano_textos').select('*').eq('plano_id', pid).eq('n', +n).maybeSingle();
+    if (error || !data) { app.innerHTML = topoIg('Leitura', '#plano') + '<p class="mut">Leitura não encontrada.</p>'; return; }
+    const f = lidos.has('x:' + v);
+    app.innerHTML = topoIg('Leitura', '#plano') + `<article class="card"><small class="mut">Dia ${esc(n)}</small><h1 style="margin-top:4px">${esc(data.titulo)}</h1>
+      ${String(data.texto).split(/\n{2,}/).map(p => `<p style="white-space:pre-wrap">${esc(p.trim())}</p>`).join('')}</article>
+      <button class="btn ${f ? '' : 'pri'}" id="xLido" style="width:100%;margin-top:12px">${f ? '✓ Lido · desmarcar' : 'Marcar como lido'}</button>`;
+    $('xLido').onclick = async () => { await marcar('topico', 'x:' + v, !f); textoPlanoTela(v); };
+  }
+
   async function agendaTela() {
     if (agendaIg === null) await carregarIgrejaVida();
     const ps = proximos(35);
@@ -1442,6 +1625,9 @@
       ${cartaoPedidos()}<section class="igreja-capa"><div class="igreja-logo" id="igLogo">⛪</div><h1>${esc(igreja.nome)}</h1>${igreja.cidade ? `<p class="mut">${esc(igreja.cidade)}</p>` : ''}</section>
       <div class="ig-grade">
         <a class="ig-bt" href="#recados"><span>📣</span><b>Recados</b>${n ? `<i class="badge">${n}</i>` : ''}</a>
+        <a class="ig-bt" href="#alertas"><span>🔔</span><b>Alertas</b>${alertasNovos ? `<i class="badge">${alertasNovos}</i>` : ''}</a>
+        <a class="ig-bt" href="#filhos"><span>🧸</span><b>Meus filhos</b><small>Ministério Infantil</small></a>
+        ${soEquipeInfantil() ? '<a class="ig-bt" href="#sala"><span>📷</span><b>Modo sala</b><small>Check-in do Infantil</small></a>' : ''}
         ${meusPassos && meusPassos.length && meusPassos.some(x => !x.feito) ? `<a class="ig-bt" href="#passos"><span>🌱</span><b>Primeiros passos</b><small>${meusPassos.filter(x => x.feito).length} de ${meusPassos.length} concluídos</small></a>` : ''}
         ${meuDisc ? `<a class="ig-bt" href="#discipulado"><span>🤝</span><b>Meu discipulado</b><small>com ${esc(meuDisc.discipulador)}</small></a>` : ''}
         ${minhaCel ? `<a class="ig-bt" href="#celula"><span>🏠</span><b>${minhaCel.sou_lider ? 'Minha célula (líder)' : 'Minha célula'}</b><small>${esc(minhaCel.nome)}</small></a>` : ''}

@@ -664,3 +664,18 @@ html[data-tema="escuro"] .etapa.on{background:#173325;color:#BFE3CD}
 .passos-ios{margin:8px 0 0;padding-left:20px}
 .passos-ios li{margin:5px 0}
 .aviso-ev .ev-prox{display:block;margin-top:3px;font-size:13px}
+/* foto pela câmera, QR, alertas */
+.campo-foto{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.cf-prev{width:72px;height:72px;border-radius:14px;background:var(--azc) center/cover no-repeat;display:grid;place-items:center;font-size:26px;border:1px solid var(--lin)}
+.qr-box{background:#fff;padding:12px;border-radius:16px;display:inline-block;border:1px solid var(--lin)}
+.qr-cod{font:700 28px/1 ui-monospace,monospace;letter-spacing:6px;margin-top:8px}
+.sino{position:relative}
+.sino .badge{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:#D92D20;color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;padding:0 4px}
+.alerta-it{display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:14px;background:var(--card);border:1px solid var(--lin);margin-bottom:8px;text-decoration:none;color:inherit}
+.alerta-it.novo{border-color:var(--az);background:var(--azc)}
+.alerta-it small{display:block;color:var(--mut);font-size:13px}
+.anexos{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.anexo{display:flex;align-items:center;gap:8px;border:1px solid var(--lin);border-radius:12px;padding:6px 10px;background:var(--card)}
+.alerta-cri{background:#FDECEC;border:2px solid #D92D20;border-radius:14px;padding:10px 12px;margin:8px 0;color:#7A1A14}
+html[data-tema="escuro"] .alerta-cri{background:#3A1614;color:#FFD9D5}
+.foto-cri{width:110px;height:110px;border-radius:18px;background:var(--azc) center/cover no-repeat;display:grid;place-items:center;font-size:40px;flex:none}
