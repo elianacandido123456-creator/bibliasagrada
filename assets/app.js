@@ -323,10 +323,10 @@
     const k = (m[1] + m[2]).toLowerCase(), nome = ABREV[k] || ABREV[semAcento(k)];
     return nome ? nome + ' ' + m[3].replace(/\s+/g, '') : q;
   }
-  let rotaAnterior = '';
+  let rotaAnterior = '', buscaPendente = null;
   function rota() {
     const h = decodeURIComponent(location.hash.slice(1)) || 'inicio';
-    if (h === 'biblia' && rotaAnterior !== 'biblia') { livroAberto = null; capAtual = null; buscaBib = ''; resBusca = null; vezBusca++; }
+    if (h === 'biblia' && rotaAnterior !== 'biblia') { livroAberto = null; capAtual = null; buscaBib = buscaPendente || ''; resBusca = null; vezBusca++; }
     rotaAnterior = h;
     if (h.startsWith('t-')) trilha(h.slice(2));
     else if (h.startsWith('p-')) pagina(h.slice(2));
@@ -979,6 +979,7 @@
     if ($('contLer')) $('contLer').onclick = e => { e.preventDefault(); const [c, n] = ult.split('.'); B.abrir(c, +n, 0, 0); };
     refrescarBiblia = desenharLista;
     desenharLista();
+    if (buscaPendente) { const q = semAcento(buscaPendente).trim(); buscaPendente = null; buscarPalavra(q); }
     if (largo) { const a = $('bibLista').querySelector('.livro.aberto'); if (a) $('bibLista').scrollTop = a.offsetTop - 70; }
   }
   document.addEventListener('bs-abriu', e => { if (refrescarBiblia && location.hash === '#biblia') { livroAberto = e.detail.cod; capAtual = e.detail.cod + '.' + e.detail.c; refrescarBiblia(); } });
@@ -1250,24 +1251,60 @@
   }
 
   let indiceBusca = null;
+  // Explorar: mesma lógica da Bíblia (referência abre o versículo, palavra pelo começo, acentos ignorados),
+  // resultados por relevância com trecho destacado, glossário e busca na Bíblia inteira.
   function explorar() {
-    indiceBusca ||= Object.entries(C.paginas).map(([s, p]) => [s, p, norm(p.titulo + ' ' + p.md)]);
+    indiceBusca ||= Object.entries(C.paginas).map(([s, p]) => [s, p, semAcento(p.titulo), semAcento((p.aliases || []).join(' | ')), semAcento(p.md)]);
     const grupos = [['pergunta', '❓ Perguntas'], ['pessoa', '👤 Pessoas'], ['tema', '🧵 Temas'], ['lugar', '📍 Lugares'], ['estudo', '✝️ Estudos sobre Jesus']];
-    app.innerHTML = `<p><a href="#inicio">← Início</a></p><h1>Explorar</h1>
-      <div class="busca"><input id="q" type="search" placeholder="Busque: graça, Abraão, cordeiro, Egito…" autocomplete="off"></div>
+    const ROT = { pergunta: '❓ Pergunta', pessoa: '👤 Pessoa', tema: '🧵 Tema', lugar: '📍 Lugar', estudo: '✝️ Jesus' };
+    app.innerHTML = `<h1 class="tit-tela">Explorar</h1>
+      <div class="busca"><input id="q" type="search" placeholder="Busque um assunto, pessoa, lugar ou referência (Rm 8:28)" autocomplete="off"></div>
       <div id="res"></div>`;
+    const B = window.BS_BIBLIA, item = ([s, p]) => `<a class="item ${lidos.has(s) ? 'lido' : ''}" href="#p-${s}"><span class="dot">${lidos.has(s) ? '✓' : '•'}</span><span>${esc(p.titulo)}</span></a>`;
+    const escRe = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const marcar = (txt, termos) => { let x = esc(txt); termos.forEach(w => { const re = new RegExp('(^|[^\\p{L}\\d])(' + escRe(w).split('').map(ch => ({ a: '[aáàâã]', e: '[eéê]', i: '[ií]', o: '[oóôõ]', u: '[uúü]', c: '[cç]' })[ch] || ch).join('') + ')', 'giu'); x = x.replace(re, '$1<mark>$2</mark>'); }); return x; };
+    const limpo = md => md.replace(/\*\*Ligações rápidas\*\*[\s\S]*?\n---/, ' ').replace(/<!--[\s\S]*?-->/g, ' ').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (m, a, b) => b || a).replace(/[#*_>|`]/g, ' ').replace(/\s+/g, ' ');
+    function trecho(p, termos) {
+      const t = limpo(p.md), tl = semAcento(t), re = new RegExp('(^|[^a-z0-9])' + escRe(termos[0])), m = re.exec(tl);
+      if (!m) return '';
+      const i = Math.max(0, m.index - 60), f = Math.min(t.length, m.index + 140);
+      return (i ? '…' : '') + marcar(t.slice(i, f).trim(), termos) + (f < t.length ? '…' : '');
+    }
     const render = () => {
-      const q = norm($('q').value);
-      const lista = indiceBusca.filter(([, , txt]) => !q || q.split(' ').every(w => txt.includes(w)));
-      $('res').innerHTML = grupos.map(([tipo, rot]) => {
-        const its = lista.filter(([, p]) => p.tipo === tipo).sort((a, b) => a[1].titulo.localeCompare(b[1].titulo, 'pt'));
-        return its.length ? `<h2>${rot} <span class="mut">(${its.length})</span></h2><div class="lista">${its.map(([s, p]) =>
-          `<a class="item ${lidos.has(s) ? 'lido' : ''}" href="#p-${s}"><span class="dot">${lidos.has(s) ? '✓' : '•'}</span><span>${esc(p.titulo)}</span></a>`).join('')}</div>` : '';
-      }).join('') || '<p class="mut">Nada encontrado.</p>';
+      const bruto = $('q').value, q = semAcento(bruto).trim();
+      if (!q) {
+        $('res').innerHTML = grupos.map(([tipo, rot]) => { const its = indiceBusca.filter(([, p]) => p.tipo === tipo).sort((a, b) => a[1].titulo.localeCompare(b[1].titulo, 'pt'));
+          return its.length ? `<h2>${rot} <span class="mut">(${its.length})</span></h2><div class="lista">${its.map(item).join('')}</div>` : ''; }).join('');
+        return;
+      }
+      let h = '';
+      const ref = (B.linkar(esc(expandirAbrev(bruto))).match(/data-r="([^"]+)"/) || [])[1];
+      if (ref) { const [cod, c, v1, v2] = ref.split('.'); h += `<button type="button" class="res-acao" data-abrir="${ref}">📖 Abrir ${esc(B.nomeCap(cod + '.' + c))}${+v1 ? ':' + v1 + (+v2 && v2 !== v1 ? '-' + v2 : '') : ''}</button>`; }
+      const todos = q.split(/[^a-z0-9]+/).filter(Boolean), longos = todos.filter(w => w.length > 2), termos = longos.length ? longos : todos;
+      const testa = w => new RegExp('(^|[^a-z0-9])' + escRe(w));
+      // glossário: palavra antiga ou difícil
+      const glo = (window.BS_GLOSSARIO || []).filter(g => g.f.some(f => semAcento(f) === q || (q.length >= 4 && semAcento(f).startsWith(q)))).slice(0, 2);
+      h += glo.map(g => `<div class="card res-glo"><small class="mut">📘 Significado</small><b>${esc(g.t)}</b><p style="margin:4px 0">${esc(g.d)}</p><small>${B.linkar(esc(g.r))}</small></div>`).join('');
+      // estudos por relevância
+      const res = termos.length && !(ref && !longos.length) ? indiceBusca.map(([s, p, tt, al, md]) => {
+        const tudo = tt + ' ' + al + ' ' + md; if (!termos.every(w => testa(w).test(tudo))) return null;
+        let pt = 0;
+        if (tt === q) pt += 1000; else if (tt.startsWith(q)) pt += 400;
+        termos.forEach(w => { const re = testa(w); if (re.test(tt)) pt += 200; if (re.test(al)) pt += 150; pt += Math.min(40, (md.match(new RegExp('(^|[^a-z0-9])' + escRe(w), 'g')) || []).length * 4); });
+        if (p.tipo === 'pergunta' && !/^(o|a|os|as|qual|quais|como|por|quem|onde|quando|jesus|o que)\b/.test(q)) pt -= 5;
+        return [s, p, pt];
+      }).filter(Boolean).sort((a, b) => b[2] - a[2]) : [];
+      if (res.length) h += `<p class="res-tot">${res.length} ${res.length === 1 ? 'estudo encontrado' : 'estudos encontrados'}</p><div class="res-lista">${res.slice(0, 40).map(([s, p]) => `<a class="res-est ${lidos.has(s) ? 'lido' : ''}" href="#p-${s}"><small>${ROT[p.tipo] || ''}${lidos.has(s) ? ' · ✓ lido' : ''}</small><b>${marcar(p.titulo, termos)}</b><span>${trecho(p, termos)}</span></a>`).join('')}</div>${res.length > 40 ? '<p class="mut sm">Mostrando os 40 mais relevantes. Use mais palavras para refinar.</p>' : ''}`;
+      else if (!ref && !glo.length) h += '<p class="mut">Nenhum estudo com essa palavra.</p>';
+      if (q.length >= 3 && !ref) h = `<button type="button" class="res-acao" data-biblia="1">🔎 Procurar “${esc(bruto.trim())}” em toda a Bíblia</button>` + h;
+      $('res').innerHTML = h;
+      const ab = $('res').querySelector('[data-abrir]'); if (ab) ab.onclick = () => { const [cod, c, v1, v2] = ab.dataset.abrir.split('.'); B.abrir(cod, +c, +v1 || 0, +v2 || 0); };
+      const bb = $('res').querySelector('[data-biblia]'); if (bb) bb.onclick = () => { buscaPendente = bruto.trim(); location.hash = '#biblia'; };
     };
-    $('q').addEventListener('input', render);
-    render();
+    let t; $('q').addEventListener('input', () => { clearTimeout(t); t = setTimeout(render, 120); });
+    render(); $('q').focus();
   }
+
 
   init();
 })();

@@ -618,3 +618,13 @@ html[data-tema="escuro"] .aviso-recado{background:#2A1A1A;border-color:#5A2A2A}
 .aviso-ios{background:#FFF8EA;border:1px solid #F3DFA6;border-radius:12px;padding:10px 12px;font-size:15px}
 html[data-tema="escuro"] .aviso-ios{background:#2A2414;border-color:#4A3F22}
 #iniPush .aviso-ev .btn{flex:none}
+
+/* explorar */
+main[data-tela=explorar] .busca{background:var(--bg)}
+.res-est{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border:1px solid var(--lin);border-radius:14px;background:var(--card);text-decoration:none;color:var(--ink);margin-bottom:8px}
+.res-est small{color:var(--mut);font-size:12px;font-weight:600}
+.res-est span{color:var(--mut);font-size:14px;line-height:1.45}
+.res-est mark,.res-glo mark{background:#FFF0B3;color:inherit;border-radius:3px;padding:0 1px}
+html[data-tema="escuro"] .res-est mark{background:#5A4A12}
+.res-glo{margin-bottom:10px}.res-glo b{display:block;font-size:17px}
+main[data-tela=explorar] .res-lista{max-height:none;overflow:visible}
