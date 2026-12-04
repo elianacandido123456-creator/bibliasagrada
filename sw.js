@@ -3,8 +3,8 @@
 // - livros da Bíblia: usa a cópia guardada; se não tiver, busca e guarda
 // - biblioteca do Supabase e fontes: cópia guardada, atualizada em segundo plano
 // Dados do Supabase (login, progresso, anotações) nunca passam por aqui.
-const APP = 'bs-app-v25', BIBLIA = 'bs-biblia-v1', EXTRA = 'bs-extra-v1';
-const BASICOS = ['./', 'index.html', 'assets/app.css', 'assets/config.js', 'assets/comum.js', 'assets/biblia.js', 'assets/livros.js', 'assets/glossario.js', 'assets/citacoes.js', 'assets/quiz.js', 'assets/planos.js', 'assets/app.js'];
+const APP = 'bs-app-v26', BIBLIA = 'bs-biblia-v1', EXTRA = 'bs-extra-v1';
+const BASICOS = ['./', 'index.html', 'assets/app.css', 'assets/config.js', 'assets/comum.js', 'assets/biblia.js', 'assets/livros.js', 'assets/glossario.js', 'assets/citacoes.js', 'assets/quiz.js', 'assets/planos.js', 'assets/app.js', 'manifest.webmanifest', 'assets/icone-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(APP).then(c => c.addAll(BASICOS)).catch(() => {}).then(() => self.skipWaiting()));
@@ -52,4 +52,21 @@ self.addEventListener('fetch', e => {
       return r || rede;
     }));
   }
+});
+
+// ---------- notificações (enviadas pela função "notificacoes" do Supabase) ----------
+self.addEventListener('push', e => {
+  let m = {}; try { m = e.data ? e.data.json() : {}; } catch (err) { m = { title: 'Bíblia Sagrada', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(m.title || 'Bíblia Sagrada', {
+    body: m.body || '', icon: 'assets/icone-192.png', badge: 'assets/icone-192.png', tag: m.tag, data: { url: m.url || '#inicio' }
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const alvo = new URL('index.html' + (e.notification.data && e.notification.data.url || ''), self.registration.scope).href;
+  e.waitUntil((async () => {
+    const abertas = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of abertas) if (c.url.startsWith(self.registration.scope)) { await c.focus(); return c.navigate(alvo).catch(() => {}); }
+    return clients.openWindow(alvo);
+  })());
 });

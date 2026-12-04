@@ -6,15 +6,17 @@
   let C, eu, membros = [], modelos = [], filtro = { q: '', tipo: 'todos' }, souSuper = false, souAdmin = false, perms = new Set(), aba = 'membros';
   const BASE = location.href.replace(/admin\.html.*$/, '').replace(/[#?].*$/, '');
   const linkConvite = tok => BASE + 'index.html?convite=' + tok;
-  const zap = (tel, txt) => 'https://wa.me/' + tel + '?text=' + encodeURIComponent(txt);
+  // api.whatsapp.com/send (e não wa.me): o redirecionamento do wa.me estraga emojis no WhatsApp do computador
+  const zap = (tel, txt) => 'https://api.whatsapp.com/send?phone=' + tel + '&text=' + encodeURIComponent(txt);
+  let nomeIgreja = '';
 
   $('btSair').onclick = async () => { await sb.auth.signOut(); location.href = 'index.html'; };
 
   // Módulos que o admin pode liberar para cada líder (mesma lista do banco: 12_igreja.sql)
   const MODULOS = [
     ['membros', 'Membros', 'Ver a lista e o progresso, cadastrar membros, gerar link de convite e mandar mensagens.', true],
-    ['avisos', 'Avisos', 'Publicar avisos para a igreja.'], ['agenda', 'Agenda', 'Cultos e programações.'],
-    ['oracao', 'Pedidos de oração', 'Ver e cuidar dos pedidos.'], ['testemunhos', 'Testemunhos', 'Aprovar e publicar testemunhos.'],
+    ['avisos', 'Recados para a igreja toda', 'Mandar recados para todos os membros (os próprios liderados todo líder já pode).', true], ['agenda', 'Agenda', 'Cultos e programações.', true],
+    ['oracao', 'Pedidos de oração', 'Ver e cuidar dos pedidos.', true], ['testemunhos', 'Testemunhos', 'Aprovar e publicar testemunhos.', true],
     ['celulas', 'Células', 'Células, presença e visitantes.'], ['discipulado', 'Discipulado', 'Acompanhamento 1 a 1 e integração.'],
     ['eventos', 'Eventos', 'Criar e organizar retiros, encontros e conferências.'], ['eventos_caixa', 'Caixa dos eventos', 'Pagamentos, parcelas e despesas.'],
     ['eventos_saude', 'Saúde nos eventos', 'Ver fichas médicas e alergias dos inscritos.'], ['checkin', 'Check-in', 'Recepção dos eventos.'],
@@ -259,19 +261,114 @@
     });
   }
 
+  // ---------- 📣 Recados: para a igreja toda (admin / permissão "avisos") ou para os liderados (líder) ----------
+  const dataHora = iso => new Date(iso).toLocaleString('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const localISO = d => { const z = new Date(d.getTime() - d.getTimezoneOffset() * 6e4); return z.toISOString().slice(0, 16); };
+  async function telaRecados() {
+    const box = $('recadosAdm');
+    const { data, error } = await sb.from('recados').select('*').order('publicar_em', { ascending: false }).limit(60);
+    if (error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(error.message)}. Rode o arquivo supabase/14_comunicacao.sql.</p>`; return; }
+    const meus = (data || []).filter(r => souAdmin || r.autor_id === eu.id), agora = Date.now();
+    const podeIgreja = pode('avisos');
+    box.innerHTML = `<h1>Recados</h1><p class="mut">O recado aparece em destaque no app, com aviso de novo. Você pode agendar para a hora certa.</p>
+      <form class="card" id="fRec"><label for="rcT">Título</label><input id="rcT" maxlength="120" required placeholder="Ex.: Célula hoje às 20h">
+        <label for="rcX">Mensagem</label><textarea id="rcX" maxlength="3000" style="min-height:90px"></textarea>
+        <label for="rcP">Para quem</label><select id="rcP">${podeIgreja ? '<option value="igreja">Toda a igreja</option>' : ''}<option value="liderados">Meus liderados</option></select>
+        <div class="grade"><div><label for="rcQ">Quando</label><input id="rcQ" type="datetime-local" value="${localISO(new Date())}"></div>
+        <div><label for="rcV">Some depois de</label><select id="rcV"><option value="">Não some</option><option value="1">1 dia</option><option value="7" selected>7 dias</option><option value="30">30 dias</option></select></div></div>
+        <p class="erro" id="rcErro"></p><button class="btn pri">Enviar recado</button></form>
+      <h2>Enviados</h2><div class="lista">${meus.map(r => { const pub = new Date(r.publicar_em).getTime(), exp = r.expira_em && new Date(r.expira_em).getTime() < agora;
+        const st = pub > agora ? `<span class="pill pend">agendado · ${esc(dataHora(r.publicar_em))}</span>` : exp ? '<span class="pill">expirado</span>' : '<span class="pill ok">no ar</span>';
+        return `<div class="item" style="cursor:default;align-items:flex-start"><span style="flex:1"><b>${esc(r.titulo)}</b> ${st}<br><span class="mut">${r.publico === 'igreja' ? 'Toda a igreja' : 'Liderados'} · ${esc(r.autor_nome)} · ${esc(dataHora(r.publicar_em))}</span>${r.texto ? `<br><span style="white-space:pre-wrap">${esc(r.texto)}</span>` : ''}<br><span class="mut" data-vis="${r.id}"></span></span>
+          <button class="btn peq" data-vistos="${r.id}">👁 Vistos</button><button class="btn peq" data-apagar="${r.id}">Apagar</button></div>`; }).join('') || '<p class="mut">Nenhum recado ainda.</p>'}</div>`;
+    $('fRec').onsubmit = async e => {
+      e.preventDefault(); const q = $('rcQ').value ? new Date($('rcQ').value) : new Date(), v = +$('rcV').value;
+      const rec = { igreja_id: eu.igreja_id, autor_id: eu.id, autor_nome: eu.nome, titulo: $('rcT').value.trim(), texto: $('rcX').value.trim(), publico: $('rcP').value,
+        publicar_em: q.toISOString(), expira_em: v ? new Date(q.getTime() + v * 864e5).toISOString() : null };
+      const { error: er } = await sb.from('recados').insert(rec);
+      if (er) { $('rcErro').textContent = 'Não foi possível enviar: ' + er.message; return; }
+      alertaRapido(q.getTime() > Date.now() + 6e4 ? 'Recado agendado ✓' : 'Recado enviado ✓'); telaRecados();
+    };
+    box.querySelectorAll('[data-vistos]').forEach(b => b.onclick = async () => {
+      const { data: v, error: er } = await sb.rpc('recado_vistos', { p_recado: b.dataset.vistos }); const el = box.querySelector(`[data-vis="${b.dataset.vistos}"]`);
+      if (er) { el.textContent = er.message; return; } const x = (v || [])[0] || { vistos: 0, total: 0, nomes: [] };
+      el.textContent = `Visto por ${x.vistos} de ${x.total}${x.nomes && x.nomes.length ? ': ' + x.nomes.join(', ') : ''}`;
+    });
+    box.querySelectorAll('[data-apagar]').forEach(b => b.onclick = async () => { if (!confirm('Apagar este recado?')) return;
+      const { error: er } = await sb.from('recados').delete().eq('id', b.dataset.apagar); if (er) return alert(er.message); telaRecados(); });
+  }
+
+  // ---------- 📅 Agenda (permissão "agenda") ----------
+  const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  const LEMB = { 30: '30 min antes', 60: '1 hora antes', 120: '2 horas antes', 1440: '1 dia antes' };
+  async function telaAgenda() {
+    const box = $('agendaAdm');
+    const { data, error } = await sb.from('agenda').select('*').order('dia_semana').order('hora');
+    if (error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(error.message)}. Rode o arquivo supabase/14_comunicacao.sql.</p>`; return; }
+    box.innerHTML = `<h1>Agenda</h1><p class="mut">Cultos e programações aparecem no app. Com o lembrete ligado, os membros recebem o aviso no celular na hora marcada (depois de ativar as notificações).</p>
+      <form class="card" id="fAg"><div class="grade"><div><label for="agT">Nome</label><input id="agT" maxlength="120" required placeholder="Ex.: Culto da família"></div><div><label for="agL">Local</label><input id="agL" maxlength="160" placeholder="Ex.: Templo sede"></div></div>
+        <div class="grade"><div><label for="agR">Repetição</label><select id="agR"><option value="s">Toda semana</option><option value="u">Uma vez</option></select></div>
+          <div id="agDS"><label for="agD">Dia</label><select id="agD">${DIAS.map((d, i) => `<option value="${i}">${d}</option>`).join('')}</select></div>
+          <div id="agDU" class="oculto"><label for="agDt">Data</label><input id="agDt" type="date"></div>
+          <div><label for="agH">Hora</label><input id="agH" type="time" required value="19:30"></div>
+          <div><label for="agLm">Lembrete</label><select id="agLm"><option value="">Sem lembrete</option>${Object.entries(LEMB).map(([k, t]) => `<option value="${k}" ${k === '60' ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
+        <p class="erro" id="agErro"></p><button class="btn pri">Adicionar</button></form>
+      <div class="lista" style="margin-top:12px">${(data || []).map(a => `<div class="item" style="cursor:default${a.ativo ? '' : ';opacity:.55'}"><span style="flex:1"><b>${esc(a.titulo)}</b><br><span class="mut">${a.dia_semana != null ? 'Toda ' + DIAS[a.dia_semana].toLowerCase() : new Date(a.data + 'T12:00').toLocaleDateString('pt-BR')} · ${esc(String(a.hora).slice(0, 5))}${a.local ? ' · ' + esc(a.local) : ''}${a.lembrete_min ? ' · 🔔 ' + LEMB[a.lembrete_min] : ''}</span></span>
+        <button class="btn peq" data-on="${a.id}" data-v="${a.ativo ? 0 : 1}">${a.ativo ? 'Pausar' : 'Ativar'}</button><button class="btn peq" data-del="${a.id}">Excluir</button></div>`).join('') || '<p class="mut">Nada na agenda ainda.</p>'}</div>`;
+    $('agR').onchange = () => { const u = $('agR').value === 'u'; $('agDS').classList.toggle('oculto', u); $('agDU').classList.toggle('oculto', !u); };
+    $('fAg').onsubmit = async e => {
+      e.preventDefault(); const u = $('agR').value === 'u';
+      if (u && !$('agDt').value) { $('agErro').textContent = 'Escolha a data.'; return; }
+      const { error: er } = await sb.from('agenda').insert({ igreja_id: eu.igreja_id, titulo: $('agT').value.trim(), local: $('agL').value.trim(), dia_semana: u ? null : +$('agD').value, data: u ? $('agDt').value : null, hora: $('agH').value, lembrete_min: +$('agLm').value || null });
+      if (er) { $('agErro').textContent = er.message; return; } alertaRapido('Adicionado ✓'); telaAgenda();
+    };
+    box.querySelectorAll('[data-on]').forEach(b => b.onclick = async () => { const { error: er } = await sb.from('agenda').update({ ativo: b.dataset.v === '1' }).eq('id', b.dataset.on); if (er) return alert(er.message); telaAgenda(); });
+    box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('Excluir da agenda?')) return; const { error: er } = await sb.from('agenda').delete().eq('id', b.dataset.del); if (er) return alert(er.message); telaAgenda(); });
+  }
+
+  // ---------- 🙏 Pedidos de oração (permissão "oracao") ----------
+  async function telaOracao() {
+    const box = $('oracaoAdm');
+    const { data, error } = await sb.from('pedidos_oracao').select('*').order('criado_em', { ascending: false }).limit(200);
+    if (error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(error.message)}. Rode o arquivo supabase/14_comunicacao.sql.</p>`; return; }
+    const st = { pendente: '<span class="pill pend">novo</span>', publicado: '<span class="pill ok">no mural</span>', oculto: '<span class="pill">oculto</span>', respondido: '<span class="pill ok">🙌 respondido</span>' };
+    box.innerHTML = `<h1>Pedidos de oração</h1><p class="mut">Pedidos <b>privados</b> ficam só com quem cuida da oração. Os pedidos para o <b>mural</b> só aparecem para a igreja depois que você publica.</p>
+      <div class="lista">${(data || []).map(p => `<div class="item" style="cursor:default;align-items:flex-start"><span style="flex:1"><b>${p.anonimo ? 'Anônimo' : esc(p.nome)}</b> ${p.privado ? '<span class="pill">🔒 privado</span>' : '<span class="pill">mural</span>'} ${st[p.status] || ''}<br><span class="mut">${esc(dataHora(p.criado_em))} · 🙏 ${p.orando} orando</span><br><span style="white-space:pre-wrap">${esc(p.texto)}</span>${p.resposta ? `<br><span class="mut">🙌 ${esc(p.resposta)}</span>` : ''}</span>
+        <span class="linha-acoes" style="flex-direction:column">${!p.privado && p.status !== 'publicado' ? `<button class="btn peq pri" data-st="${p.id}" data-v="publicado">Publicar</button>` : ''}${p.status === 'publicado' ? `<button class="btn peq" data-st="${p.id}" data-v="oculto">Ocultar</button>` : ''}
+        ${p.status !== 'respondido' ? `<button class="btn peq" data-resp="${p.id}">🙌 Respondido</button>` : ''}<button class="btn peq" data-del="${p.id}">Apagar</button></span></div>`).join('') || '<p class="mut">Nenhum pedido ainda.</p>'}</div>`;
+    const upd = async (id, v) => { const { error: er } = await sb.from('pedidos_oracao').update(v).eq('id', id); if (er) return alert(er.message); telaOracao(); };
+    box.querySelectorAll('[data-st]').forEach(b => b.onclick = () => upd(b.dataset.st, { status: b.dataset.v }));
+    box.querySelectorAll('[data-resp]').forEach(b => b.onclick = () => { const t = prompt('Como Deus respondeu? (opcional, aparece junto do pedido)'); if (t === null) return; upd(b.dataset.resp, { status: 'respondido', resposta: t.trim().slice(0, 1500) }); });
+    box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('Apagar este pedido?')) return; const { error: er } = await sb.from('pedidos_oracao').delete().eq('id', b.dataset.del); if (er) return alert(er.message); telaOracao(); });
+  }
+
+  // ---------- ✨ Testemunhos (permissão "testemunhos") ----------
+  async function telaTestemunhos() {
+    const box = $('testAdm');
+    const { data, error } = await sb.from('testemunhos').select('*').order('criado_em', { ascending: false }).limit(200);
+    if (error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(error.message)}. Rode o arquivo supabase/14_comunicacao.sql.</p>`; return; }
+    const st = { pendente: '<span class="pill pend">aguardando</span>', publicado: '<span class="pill ok">publicado</span>', recusado: '<span class="pill">não publicado</span>' };
+    box.innerHTML = `<h1>Testemunhos</h1><p class="mut">Os membros enviam pelo app. Só aparecem para a igreja depois que você publica.</p>
+      <div class="lista">${(data || []).map(t => `<div class="item" style="cursor:default;align-items:flex-start"><span style="flex:1"><b>${esc(t.titulo)}</b> ${st[t.status]}<br><span class="mut">${esc(t.nome)} · ${esc(dataHora(t.criado_em))}</span><br><span style="white-space:pre-wrap">${esc(t.texto)}</span></span>
+        <span class="linha-acoes" style="flex-direction:column">${t.status !== 'publicado' ? `<button class="btn peq pri" data-st="${t.id}" data-v="publicado">Publicar</button>` : `<button class="btn peq" data-st="${t.id}" data-v="recusado">Tirar do ar</button>`}${t.status === 'pendente' ? `<button class="btn peq" data-st="${t.id}" data-v="recusado">Não publicar</button>` : ''}<button class="btn peq" data-del="${t.id}">Apagar</button></span></div>`).join('') || '<p class="mut">Nenhum testemunho ainda.</p>'}</div>`;
+    box.querySelectorAll('[data-st]').forEach(b => b.onclick = async () => { const v = b.dataset.v;
+      const { error: er } = await sb.from('testemunhos').update({ status: v, publicado_em: v === 'publicado' ? new Date().toISOString() : null }).eq('id', b.dataset.st); if (er) return alert(er.message); telaTestemunhos(); });
+    box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('Apagar este testemunho?')) return; const { error: er } = await sb.from('testemunhos').delete().eq('id', b.dataset.del); if (er) return alert(er.message); telaTestemunhos(); });
+  }
+
   async function init() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) { location.href = 'index.html'; return; }
     let { data: m, error: eM } = await sb.from('membros').select('id,igreja_id,nome,papel,permissoes').eq('user_id', session.user.id).maybeSingle();
     if (eM) ({ data: m } = await sb.from('membros').select('id,igreja_id,nome,papel').eq('user_id', session.user.id).maybeSingle());
     souAdmin = !!m && m.papel === 'admin'; perms = new Set(m && m.papel === 'lider' ? m.permissoes || [] : []);
-    if (m && !souAdmin && perms.size) {
+    if (m) { const { data: ig } = await sb.from('igrejas').select('nome,cor').eq('id', m.igreja_id).maybeSingle(); if (ig) { nomeIgreja = ig.nome; if (ig.cor) BS.aplicarCorIgreja(ig.cor); } }
+    if (m && m.papel === 'lider') {
       eu = m;
-      if (!perms.has('membros')) { app.innerHTML = `<div class="card"><h2>Olá, ${esc(m.nome.split(' ')[0])}</h2><p>Você é líder com acesso a: <b>${[...perms].map(nomeModulo).map(esc).join(', ')}</b>.</p><p class="mut">Essas áreas estão chegando ao Painel. Assim que estiverem prontas, aparecem aqui automaticamente.</p><p><a href="index.html">Voltar ao estudo</a></p></div>`; return; }
       try { C = await carregarConteudo(); } catch (e) { C = { paginas: {}, plano: { semanas: [] } }; }
       await Promise.all([carregarMembros(), carregarModelos()]); render(); return;
     }
-    if (!m || m.papel !== 'admin') { app.innerHTML = '<div class="card"><h2>Acesso restrito</h2><p>Esta área é apenas para administradores.</p><p><a href="index.html">Voltar ao estudo</a></p></div>'; return; }
+    if (!m || m.papel !== 'admin') { app.innerHTML = '<div class="card"><h2>Acesso restrito</h2><p>Esta área é para administradores e líderes.</p><p><a href="index.html">Voltar ao estudo</a></p></div>'; return; }
     eu = m;
     const { data: sa } = await sb.from('superadmins').select('user_id').eq('user_id', session.user.id).maybeSingle();
     souSuper = !!sa;
@@ -294,20 +391,28 @@
   const totSem = () => C.plano.semanas.length;
   const parado = r => r.ativado && (diasDesde(r.ultima_atividade || r.ultimo_acesso) ?? 999) >= 7;
 
+  const pode = k => souAdmin || perms.has(k);
   function abas() {
+    const bt = (k, t) => `<button class="btn ${aba === k ? 'pri' : ''}" data-aba="${k}">${t}</button>`;
     return `<div class="linha-acoes" style="margin-bottom:8px">
-      <button class="btn ${aba === 'membros' ? 'pri' : ''}" data-aba="membros">👥 Membros</button>
-      ${souAdmin ? `<button class="btn ${aba === 'igreja' ? 'pri' : ''}" data-aba="igreja">⛪ Igreja</button>
-      <button class="btn ${aba === 'planos' ? 'pri' : ''}" data-aba="planos">📅 Planos</button>` : ''}
-      ${souSuper ? `<button class="btn ${aba === 'igrejas' ? 'pri' : ''}" data-aba="igrejas">🏢 Igrejas</button><button class="btn ${aba === 'planosApp' ? 'pri' : ''}" data-aba="planosApp">📱 Planos do app</button><button class="btn ${aba === 'conteudo' ? 'pri' : ''}" data-aba="conteudo">📚 Conteúdo</button>` : ''}</div>`;
+      ${bt('membros', souAdmin || perms.has('membros') ? '👥 Membros' : '👥 Meus liderados')}${bt('recados', '📣 Recados')}
+      ${pode('agenda') ? bt('agenda', '📅 Agenda') : ''}${pode('oracao') ? bt('oracao', '🙏 Oração') : ''}${pode('testemunhos') ? bt('testemunhos', '✨ Testemunhos') : ''}
+      ${souAdmin ? bt('igreja', '⛪ Igreja') + bt('planos', '📖 Planos') : ''}
+      ${souSuper ? bt('igrejas', '🏢 Igrejas') + bt('planosApp', '📱 Planos do app') + bt('conteudo', '📚 Conteúdo') : ''}</div>`;
   }
   function ligarAbas() {
     app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; render(); });
   }
 
   function render() {
-    if (aba === 'planos') { app.innerHTML = abas() + '<div id="planosAdm"></div>'; ligarAbas(); telaPlanos(); return; }
-    if (!souAdmin) aba = 'membros';
+    const tela = (id, fn) => { app.innerHTML = abas() + `<div id="${id}"></div>`; ligarAbas(); fn(); };
+    if (!souAdmin && !['membros', 'recados', 'agenda', 'oracao', 'testemunhos'].includes(aba)) aba = 'membros';
+    if (['agenda', 'oracao', 'testemunhos'].includes(aba) && !pode(aba)) aba = 'membros';
+    if (aba === 'planos') return tela('planosAdm', telaPlanos);
+    if (aba === 'recados') return tela('recadosAdm', telaRecados);
+    if (aba === 'agenda') return tela('agendaAdm', telaAgenda);
+    if (aba === 'oracao') return tela('oracaoAdm', telaOracao);
+    if (aba === 'testemunhos') return tela('testAdm', telaTestemunhos);
     if (aba === 'igreja') { igEdit = null; app.innerHTML = abas() + '<div id="igrejaAdm"></div>'; ligarAbas(); telaIgreja(); return; }
     if (aba === 'igrejas' && souSuper) { app.innerHTML = abas() + '<div id="igrejasAdm"></div>'; ligarAbas(); telaIgrejas(); return; }
     if (aba === 'planosApp' && souSuper) { app.innerHTML = abas() + '<div id="planosApp"></div>'; ligarAbas(); telaPlanosApp(); return; }
@@ -320,7 +425,7 @@
     const pend = membros.length - ativos;
     const par = membros.filter(parado).length;
     app.innerHTML = abas() + `
-      <h1>Olá, ${esc(eu.nome.split(' ')[0])}</h1>
+      <h1>Olá, ${esc(eu.nome.split(' ')[0])}</h1>${!souAdmin && !perms.has('membros') ? '<p class="mut">Aqui estão as pessoas que estão sob o seu cuidado. O administrador define quem é liderado por quem.</p>' : ''}
       <div class="resumo">
         <div class="card"><b>${membros.length}</b>membros</div>
         <div class="card"><b>${ativos}</b>ativos</div>
@@ -328,7 +433,8 @@
         <div class="card"><b>${par}</b>parados há 7+ dias</div>
       </div>
 
-      <section class="card"><h2 style="margin-top:0">➕ Cadastrar membro</h2>
+      ${incentivo()}
+      <section class="card"><h2 style="margin-top:0">➕ Cadastrar ${souAdmin || perms.has('membros') ? 'membro' : 'liderado'}</h2>
         <form id="fNovo" class="grade" style="align-items:end">
           <div><label for="nNome">Nome</label><input id="nNome" required maxlength="120"></div>
           <div><label for="nTel">Telefone (WhatsApp) com DDD</label><input id="nTel" inputmode="tel" placeholder="(21) 99999-9999" required></div>
@@ -346,14 +452,14 @@
       <div id="tabela"></div>
 
       ${souAdmin ? `<h2>💬 Mensagens prontas</h2>
-      <p class="mut">Use <b>{nome}</b>, <b>{link}</b> e <b>{semana}</b> no texto: eles são trocados automaticamente para cada pessoa.</p>
+      <p class="mut">Use <b>{nome}</b>, <b>{link}</b>, <b>{igreja}</b>, <b>{lider}</b> e <b>{semana}</b> no texto: eles são trocados automaticamente para cada pessoa.</p>
       <div id="modelos"></div>
-      <button class="btn" id="btNovoModelo">+ Nova mensagem</button>` : ''}`;
+      <div class="linha-acoes"><button class="btn" id="btNovoModelo">+ Nova mensagem</button><button class="btn" id="btPadrao">↺ Usar mensagens padrão</button></div>` : ''}`;
     ligarAbas();
     $('fNovo').onsubmit = cadastrar;
     $('fq').oninput = e => { filtro.q = e.target.value; tabela(); };
     $('ft').onchange = e => { filtro.tipo = e.target.value; tabela(); };
-    if ($('btNovoModelo')) { $('btNovoModelo').onclick = () => editarModelo(null); listaModelos(); }
+    if ($('btNovoModelo')) { $('btNovoModelo').onclick = () => editarModelo(null); $('btPadrao').onclick = restaurarModelos; listaModelos(); }
     tabela();
   }
 
@@ -372,7 +478,7 @@
         const sit = !r.ativado ? '<span class="pill pend">Aguardando 1º acesso</span>' : parado(r) ? '<span class="pill parado">Parado</span>' : '<span class="pill ok">Ativo</span>';
         const pp = totPag() ? Math.round(r.topicos_lidos * 100 / totPag()) : 0;
         return `<tr>
-          <td data-l="Nome">${r.foto ? `<span class="mini-foto" data-foto="${esc(r.foto)}"></span>` : ''}<b>${esc(r.nome)}</b>${r.papel !== 'membro' ? ` <span class="tag">${esc(r.papel)}</span>` : ''}${r.papel === 'lider' && (r.permissoes || []).length ? `<br><span class="mut" style="font-size:12px">pode: ${(r.permissoes || []).map(nomeModulo).map(esc).join(', ')}</span>` : ''}<br><span class="mut">${esc(telefoneFormatado(r.telefone))}</span></td>
+          <td data-l="Nome">${r.foto ? `<span class="mini-foto" data-foto="${esc(r.foto)}"></span>` : ''}<b>${esc(r.nome)}</b>${r.papel !== 'membro' ? ` <span class="tag">${esc(r.papel)}</span>` : ''}${r.lider_nome && (souAdmin || perms.has('membros')) ? `<br><span class="mut" style="font-size:12px">líder: ${esc(r.lider_nome)}</span>` : ''}${r.papel === 'lider' && (r.permissoes || []).length ? `<br><span class="mut" style="font-size:12px">pode: ${(r.permissoes || []).map(nomeModulo).map(esc).join(', ')}</span>` : ''}<br><span class="mut">${esc(telefoneFormatado(r.telefone))}</span></td>
           <td data-l="Situação">${sit}</td>
           <td data-l="Páginas">${r.topicos_lidos} de ${totPag()} (${pp}%)<div class="barra" style="margin-top:4px"><i style="width:${pp}%"></i></div></td>
           <td data-l="Semanas">${r.semanas_concluidas} de ${totSem()}</td>
@@ -389,12 +495,45 @@
     $('tabela').querySelectorAll('[data-foto]').forEach(el => BS.urlArquivo(el.dataset.foto).then(u => { if (u) el.style.backgroundImage = `url("${u}")`; }));
   }
 
+  // "Quem precisa de incentivo hoje": parados, esfriando e quem ainda não entrou — com a mensagem certa
+  function incentivo() {
+    const dias = r => diasDesde(r.ultima_atividade || r.ultimo_acesso) ?? 999;
+    const g = [
+      ['🕊️ Ainda não fizeram o primeiro acesso', membros.filter(r => !r.ativado && diasDesde(r.criado_em) >= 2), /link/i],
+      ['🧊 Parados há 7 dias ou mais', membros.filter(r => r.ativado && dias(r) >= 7 && r.membro_id !== eu.id), /falta/i],
+      ['⏳ Esfriando (3 a 6 dias sem estudar)', membros.filter(r => r.ativado && dias(r) >= 3 && dias(r) < 7 && r.membro_id !== eu.id), /lembrete/i]
+    ].filter(x => x[1].length);
+    if (!g.length) return '<section class="card" style="margin-bottom:14px"><h2 style="margin-top:0">💛 Quem precisa de incentivo hoje</h2><p class="mut" style="margin:0">Ninguém atrasado. Glória a Deus! 🙌</p></section>';
+    const modelo = re => modelos.find(m => re.test(m.titulo) || re.test(m.texto)) || modelos[0];
+    return `<section class="card" style="margin-bottom:14px"><h2 style="margin-top:0">💛 Quem precisa de incentivo hoje</h2>
+      ${g.map(([t, rs, re]) => { const m = modelo(re); return `<p style="margin:12px 0 6px"><b>${t}</b> <span class="mut">(${rs.length})</span></p><div class="linha-acoes">${rs.slice(0, 30).map(r =>
+        m ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(r.telefone, textoModelo(m, r)))}">💬 ${esc(r.nome.split(' ')[0])}</a>` : `<span class="pill">${esc(r.nome)}</span>`).join('')}</div>`; }).join('')}
+      <p class="mut" style="font-size:13px;margin:10px 0 0">Cada botão abre o WhatsApp com a mensagem pronta. Você confere e envia.</p></section>`;
+  }
+  const MODELOS_PADRAO = [
+    ['Convite de acesso', 'Olá, {nome}! 🙏 A {igreja} convidou você para estudar a Bíblia no app Bíblia Sagrada. Acesse pelo link abaixo, confirme seu nome e crie sua senha:\n{link}'],
+    ['Lembrete', 'Olá, {nome}! Passando para lembrar do seu estudo bíblico. Separe alguns minutos hoje para estar com Deus. 📖 {link}'],
+    ['Incentivo', '{nome}, "Lâmpada para os meus pés é tua palavra e luz para o meu caminho" (Salmos 119:105). Continue firme! 💛 {igreja}'],
+    ['Sentimos sua falta', 'Oi, {nome}! Sentimos sua falta no estudo. Que tal voltar hoje? Estamos orando por você. 🙏 {lider} · {igreja}\n{link}'],
+    ['Parabéns', 'Parabéns, {nome}! 🎉 Você está firme no estudo da Palavra. Que Deus continue falando ao seu coração! {igreja}']
+  ];
+  async function restaurarModelos() {
+    if (!confirm('Trocar as mensagens prontas pelas mensagens padrão (com o nome da igreja)? As mensagens atuais serão apagadas.')) return;
+    const { error: e1 } = await sb.from('mensagens_modelo').delete().eq('igreja_id', eu.igreja_id);
+    if (e1) return alert(e1.message);
+    const { error } = await sb.from('mensagens_modelo').insert(MODELOS_PADRAO.map(([titulo, texto], i) => ({ igreja_id: eu.igreja_id, titulo, texto, ordem: i + 1 })));
+    if (error) return alert(error.message);
+    await carregarModelos(); render(); alertaRapido('Mensagens atualizadas ✓');
+  }
+
   function textoModelo(mod, r) {
     const semana = Math.min(totSem() || 1, (r.semanas_concluidas || 0) + 1);
     return mod.texto
       .replaceAll('{nome}', r.nome.split(' ')[0])
       .replaceAll('{link}', r.convite_token ? linkConvite(r.convite_token) : BASE + 'index.html')
-      .replaceAll('{semana}', semana);
+      .replaceAll('{semana}', semana)
+      .replaceAll('{igreja}', nomeIgreja || 'nossa igreja')
+      .replaceAll('{lider}', eu.nome.split(' ')[0]);
   }
 
   async function acao(tipo, r) {
@@ -441,6 +580,7 @@
         ${r.ativado ? '<p class="mut">O telefone é o login da pessoa e não pode ser alterado depois do primeiro acesso.</p>' : ''}
         <label>Perfil</label><select id="ePapel" ${r.membro_id === eu.id ? 'disabled' : ''}>${[['membro', 'Membro'], ['lider', 'Líder'], ['admin', 'Administrador (pode tudo)']].map(([p, t]) => `<option ${r.papel === p ? 'selected' : ''} value="${p}">${t}</option>`).join('')}</select>
         ${r.membro_id === eu.id ? '<p class="mut">Você não pode mudar o seu próprio perfil. Peça a outro administrador.</p>' : ''}
+        <label>Líder responsável</label><select id="eLider"><option value="">— nenhum —</option>${membros.filter(x => (x.papel === 'lider' || x.papel === 'admin') && x.membro_id !== r.membro_id).map(x => `<option value="${x.membro_id}" ${r.lider_id === x.membro_id ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>
         <div id="ePerms" class="${r.papel === 'lider' ? '' : 'oculto'}"><label style="margin-top:12px">O que este líder pode fazer no Painel</label>
           <div class="perms">${MODULOS.map(([k, t, d, pronto]) => `<label class="perm"><input type="checkbox" value="${k}" ${(r.permissoes || []).includes(k) ? 'checked' : ''}><span><b>${esc(t)}</b>${pronto ? '' : ' <span class="pill pend">em breve</span>'}<small>${esc(d)}</small></span></label>`).join('')}</div>
           <p class="mut" style="font-size:13px">Mudar perfil, senha ou remover pessoas continua só com o administrador. Áreas "em breve" já ficam liberadas e aparecem para o líder quando ficarem prontas.</p></div>
@@ -448,7 +588,7 @@
         <div class="linha-acoes"><button class="btn pri" id="eSalvar">Salvar</button><button class="btn" data-fechar>Cancelar</button></div>`);
       $('ePapel').onchange = () => $('ePerms').classList.toggle('oculto', $('ePapel').value !== 'lider');
       $('eSalvar').onclick = async () => {
-        const upd = { nome: $('eNome').value.trim() };
+        const upd = { nome: $('eNome').value.trim(), lider_id: $('eLider').value || null };
         if (r.membro_id !== eu.id) upd.papel = $('ePapel').value;
         if (upd.papel === 'lider') upd.permissoes = [...document.querySelectorAll('#ePerms input:checked')].map(x => x.value);
         if (!r.ativado) { const t = telefoneLimpo($('eTel').value); if (!t) return ($('eErro').textContent = 'Telefone inválido.'); upd.telefone = t; }
@@ -474,7 +614,9 @@
     const nome = $('nNome').value.trim(), tel = telefoneLimpo($('nTel').value);
     if (!tel) return ($('nErro').textContent = 'Telefone inválido. Use DDD + número.');
     const bt = e.target.querySelector('button'); bt.disabled = true;
-    const { data, error } = await sb.from('membros').insert({ igreja_id: eu.igreja_id, nome, telefone: tel, papel: 'membro' }).select('id').single();
+    const novo = { igreja_id: eu.igreja_id, nome, telefone: tel, papel: 'membro' };
+    if (!souAdmin && !perms.has('membros')) novo.lider_id = eu.id;
+    const { data, error } = await sb.from('membros').insert(novo).select('id').single();
     bt.disabled = false;
     if (error) return ($('nErro').textContent = /duplicate|unique/i.test(error.message) ? 'Este telefone já está cadastrado.' : error.message);
     e.target.reset();

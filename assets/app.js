@@ -153,6 +153,7 @@
       return;
     }
     marcaIgreja();
+    carregarIgrejaVida();
     if (m.papel === 'admin' || (m.papel === 'lider' && (m.permissoes || []).length)) $('btAdmin').classList.remove('oculto');
     $('btConta').classList.remove('oculto');
     try { C = await carregarConteudo(); } catch (e) { app.innerHTML = `<p class="erro">${esc(e.message)}</p>`; return; }
@@ -337,6 +338,10 @@
     else if (h === 'arvore') arvoreTela();
     else if (h === 'diario') diarioTela();
     else if (h === 'igreja') igrejaTela();
+    else if (h === 'recados') recadosTela();
+    else if (h === 'agenda') agendaTela();
+    else if (h === 'oracao') oracaoTela();
+    else if (h === 'testemunhos') testemunhosTela();
     else if (h === 'explorar') explorar();
     else if (h === 'conta') conta();
     else inicio();
@@ -429,7 +434,7 @@
         <p class="dica">${nDias >= 4 ? 'Meta da semana alcançada! Continue firme.' : 'Estudar a Palavra pelo menos 4 dias por semana faz diferença.'}</p>
         ${up ? `<a class="continuar" href="#p-${ultima}"><span><small>Continuar de onde parou</small><b>${esc(up.titulo)}${tUp ? ' · ' + esc(tUp.titulo) : ''}</b></span>${IC.seta}</a>`
           : (iProx >= 0 ? `<a class="continuar" href="#t-${cam[iProx].id}"><span><small>Comece por aqui</small><b>${esc(cam[iProx].titulo)}</b></span>${IC.seta}</a>` : '')}
-      </section></div>
+      </section><div id="iniIgreja"></div><div id="iniPush"></div></div>
       <div class="b-lado"><div class="b-plano"><div class="secao-t"><h2>${st ? 'Hoje no seu plano' : 'Plano de leitura'}</h2><a href="#plano">${st ? 'Ver plano' : 'Escolher'}</a></div>
       ${st ? `<div class="caminho" id="hojePlano">${st.pend.length ? st.hoje.slice(0, 3).map(linhaItem).join('') : '<p class="mut">Plano concluído! 🎉 Escolha o próximo.</p>'}</div><p class="mut" style="margin:8px 0 0">${esc(st.pl.titulo)} · dia ${st.dia} de ${st.D}${st.atrasados > st.porDia ? ` · ${st.atrasados} atrasadas` : ''}</p>`
         : `<a class="atalho" href="#plano"><span class="ico">${IC.cal}</span><span><b>Escolha um plano de leitura</b><small>A Bíblia em ordem, a Bíblia inteira, o Novo Testamento e mais</small></span></a>`}</div>
@@ -440,7 +445,7 @@
       <div class="atalhos">
         <a class="atalho" href="#biblia"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg></span><span><b>Bíblia</b><small>Os 66 livros: leia e conheça cada um</small></span></a>
         <a class="atalho" href="#favoritos"><span class="ico">⭐</span><span><b>Meus favoritos</b><small>${[...marcas.values()].filter(m => m.favorito).length} favoritos · ${notasV.size} notas</small></span></a>
-        ${igreja && igreja.nome ? `<a class="atalho" href="#igreja"><span class="ico">⛪</span><span><b>${esc(igreja.nome)}</b><small>A nossa igreja e a nossa história</small></span></a>` : ''}
+        ${igreja && igreja.nome ? `<a class="atalho" href="#igreja"><span class="ico">⛪<i class="badge oculto" id="bdIgreja"></i></span><span><b>${esc(igreja.nome)}</b><small>Recados, agenda, oração e testemunhos</small></span></a>` : ''}
         <a class="atalho" href="#diario"><span class="ico">📓</span><span><b>Meu diário</b><small>Anotações do culto e pedidos de oração</small></span></a>
         <a class="atalho" href="#arvore"><span class="ico">🌳</span><span><b>Árvore de personagens</b><small>De Adão a Jesus: quem é filho de quem</small></span></a>
         <a class="atalho" href="#revisar"><span class="ico">🧠</span><span><b>Revisar</b><small>Quiz e cartões: onde a Bíblia diz isto?</small></span></a>
@@ -462,7 +467,7 @@
         <div class="grade">${comp.map(t => { const n = t.paginas.filter(s => lidos.has(s)).length;
           return `<a class="card trilha" style="text-decoration:none;color:inherit" href="#t-${t.id}">${t.livros ? `<small class="livrostxt">${esc(t.livros)}</small>` : ''}<h3>${esc(t.titulo)}</h3><p>${esc(t.descricao)}</p>${barra(n, t.paginas.length)}<p class="mut" style="margin:6px 0 0">${n} de ${t.paginas.length} lidas</p></a>`; }).join('')}</div></div>` : ''}
 </div>`;
-    ligarCaps(app); ligarSentir(app); fotoNoAvatar($('avatarIni'));
+    ligarCaps(app); ligarSentir(app); fotoNoAvatar($('avatarIni')); pintarIgrejaVida(); convitePush();
     app.querySelectorAll('[data-cap-v]').forEach(b => b.onclick = () => { const [cd, c, a, z] = b.dataset.capV.split('.'); BS_BIBLIA.abrir(cd, +c, +a, +z); });
   }
 
@@ -1015,6 +1020,155 @@
     fil();
   }
 
+  // ---------------- vida da igreja: recados (com aviso de novo), agenda, oração e testemunhos ----------------
+  let recados = null, recadosLidos = new Set(), agendaIg = null;
+  async function carregarIgrejaVida() {
+    const [r, l, a] = await Promise.all([
+      sb.from('recados').select('id,titulo,texto,autor_nome,publico,publicar_em,expira_em').order('publicar_em', { ascending: false }).limit(50),
+      sb.from('recados_lidos').select('recado_id'),
+      sb.from('agenda').select('id,titulo,local,dia_semana,data,hora,ativo')
+    ]);
+    if (!r.error) { recados = (r.data || []).filter(x => new Date(x.publicar_em) <= new Date()); LS.set('bs-recados', recados); } else recados = LS.get('bs-recados', []);
+    if (!l.error) recadosLidos = new Set((l.data || []).map(x => x.recado_id));
+    if (!a.error) { agendaIg = (a.data || []).filter(x => x.ativo); LS.set('bs-agenda', agendaIg); } else agendaIg = LS.get('bs-agenda', []);
+    pintarIgrejaVida();
+  }
+  const naoLidos = () => (recados || []).filter(r => !recadosLidos.has(r.id));
+  // Próximas ocorrências da agenda (semanal ou data única), em ordem
+  function proximos(dias = 28) {
+    const out = [], hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    for (const a of agendaIg || []) {
+      const [h, m] = String(a.hora).split(':').map(Number);
+      if (a.data) { const d = new Date(a.data + 'T00:00'); d.setHours(h, m); if (d >= new Date()) out.push({ a, d }); continue; }
+      for (let k = 0; k < dias; k++) { const d = new Date(hoje); d.setDate(d.getDate() + k); if (d.getDay() !== a.dia_semana) continue; d.setHours(h, m); if (d >= new Date()) out.push({ a, d }); }
+    }
+    return out.sort((x, y) => x.d - y.d);
+  }
+  const quandoEv = d => { const h = new Date(); h.setHours(0, 0, 0, 0); const k = Math.round((new Date(d).setHours(0, 0, 0, 0) - h) / 864e5);
+    const hr = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    return (k === 0 ? 'Hoje' : k === 1 ? 'Amanhã' : d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' })) + ' às ' + hr; };
+  function pintarIgrejaVida() {
+    const n = naoLidos().length, bd = $('bdIgreja');
+    if (bd) { bd.textContent = n; bd.classList.toggle('oculto', !n); }
+    document.title = (n ? `(${n}) ` : '') + 'Bíblia Sagrada · Estudo';
+    const box = $('iniIgreja'); if (!box) return;
+    const r = naoLidos()[0], ev = proximos(8)[0];
+    box.innerHTML = (r ? `<a class="aviso-recado" href="#recados"><span class="ar-ico">📣</span><span><small>${n > 1 ? n + ' recados novos' : 'Recado novo'} · ${esc(r.autor_nome)}</small><b>${esc(r.titulo)}</b></span>${IC.seta}</a>` : '')
+      + (ev ? `<a class="aviso-ev" href="#agenda"><span class="ar-ico">📅</span><span><small>${esc(quandoEv(ev.d))}</small><b>${esc(ev.a.titulo)}</b>${ev.a.local ? `<small>${esc(ev.a.local)}</small>` : ''}</span>${IC.seta}</a>` : '');
+  }
+  const topoIg = (tit, volta = '#igreja') => `<div class="pg-topo"><a class="voltar" href="${volta}" aria-label="Voltar">${IC.volta}</a><span class="onde">${esc(tit)}</span><span style="width:44px"></span></div>`;
+  async function recadosTela() {
+    if (recados === null) await carregarIgrejaVida();
+    const novos = new Set(naoLidos().map(r => r.id));
+    app.innerHTML = topoIg('Recados') + `<h1>📣 Recados</h1>${(recados || []).length ? (recados || []).map(r => `<article class="card recado${novos.has(r.id) ? ' novo' : ''}">
+      <small class="mut">${novos.has(r.id) ? '<b class="rc-novo">NOVO</b> · ' : ''}${esc(r.autor_nome)} · ${new Date(r.publicar_em).toLocaleString('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>
+      <h3>${esc(r.titulo)}</h3>${r.texto ? `<p style="white-space:pre-wrap">${esc(r.texto)}</p>` : ''}</article>`).join('') : '<p class="mut">Nenhum recado por enquanto.</p>'}`;
+    if (novos.size) { const regs = [...novos].map(id => ({ recado_id: id, user_id: uid }));
+      sb.from('recados_lidos').upsert(regs, { ignoreDuplicates: true }).then(() => {}, () => {}); novos.forEach(id => recadosLidos.add(id)); pintarIgrejaVida(); }
+  }
+  async function agendaTela() {
+    if (agendaIg === null) await carregarIgrejaVida();
+    const ps = proximos(35);
+    app.innerHTML = topoIg('Agenda') + `<h1>📅 Agenda</h1>${ps.length ? `<div class="lista">${ps.map(({ a, d }) => `<div class="item" style="cursor:default"><span class="dot">${d.getDate()}</span><span style="flex:1"><b>${esc(a.titulo)}</b><br><span class="mut">${esc(quandoEv(d))}${a.local ? ' · ' + esc(a.local) : ''}</span></span></div>`).join('')}</div>` : '<p class="mut">Nenhuma programação nas próximas semanas.</p>'}`;
+  }
+  async function oracaoTela() {
+    app.innerHTML = topoIg('Pedidos de oração') + '<p class="mut">Carregando…</p>';
+    const [p, ap] = await Promise.all([sb.from('pedidos_oracao').select('*').order('criado_em', { ascending: false }).limit(100), sb.from('oracao_apoios').select('pedido_id')]);
+    if (location.hash !== '#oracao') return;
+    if (p.error) { app.innerHTML = topoIg('Pedidos de oração') + '<p class="mut">Os pedidos de oração ainda não estão disponíveis na sua igreja.</p>'; return; }
+    const eu = new Set((ap.data || []).map(x => x.pedido_id)), meus = p.data.filter(x => x.user_id === uid), mural = p.data.filter(x => !x.privado && ['publicado', 'respondido'].includes(x.status));
+    const card = x => `<div class="card pedido"><small class="mut">${x.anonimo ? 'Anônimo' : esc(x.nome)} · ${new Date(x.criado_em).toLocaleDateString('pt-BR')}${x.status === 'respondido' ? ' · <b>🙌 Deus respondeu</b>' : ''}</small><p style="white-space:pre-wrap;margin:6px 0">${esc(x.texto)}</p>${x.resposta ? `<p class="dia-prat">🙌 ${esc(x.resposta)}</p>` : ''}
+      <button type="button" class="btn peq${eu.has(x.id) ? ' ok' : ''}" data-orar="${x.id}">${eu.has(x.id) ? '✓ Estou orando' : '🙏 Vou orar'} · ${x.orando}</button></div>`;
+    const stTxt = { pendente: 'aguardando a liderança', publicado: 'no mural', oculto: 'guardado pela liderança', respondido: '🙌 respondido' };
+    app.innerHTML = topoIg('Pedidos de oração') + `<h1>🙏 Pedidos de oração</h1>
+      <p class="dia-vers">"Orai uns pelos outros" (${BS_BIBLIA.linkar('Tiago 5:16')}).</p>
+      <form class="card" id="fPed"><label for="pdT">Seu pedido</label><textarea id="pdT" maxlength="1500" required style="min-height:90px"></textarea>
+        <label class="perm"><input type="radio" name="pdV" value="p" checked><span><b>Só para a liderança</b><small>Somente quem cuida da oração na igreja vê.</small></span></label>
+        <label class="perm"><input type="radio" name="pdV" value="m"><span><b>Mural da igreja</b><small>Depois de aprovado, todos podem orar com você.</small></span></label>
+        <label style="display:flex;gap:10px;align-items:center;font-weight:400;margin-top:8px"><input type="checkbox" id="pdA" style="width:20px;height:20px"> Não mostrar meu nome</label>
+        <p class="erro" id="pdErro"></p><button class="btn pri">Enviar pedido</button></form>
+      ${meus.length ? `<h2>Meus pedidos</h2>${meus.map(x => `<div class="card pedido"><small class="mut">${new Date(x.criado_em).toLocaleDateString('pt-BR')} · ${x.privado ? '🔒 liderança' : 'mural'} · ${stTxt[x.status]}</small><p style="white-space:pre-wrap;margin:6px 0">${esc(x.texto)}</p>${x.resposta ? `<p class="dia-prat">🙌 ${esc(x.resposta)}</p>` : ''}<button class="btn peq" data-apagar="${x.id}">Apagar</button></div>`).join('')}` : ''}
+      <h2>Mural de oração</h2>${mural.length ? mural.map(card).join('') : '<p class="mut">Nenhum pedido no mural.</p>'}`;
+    $('fPed').onsubmit = async e => { e.preventDefault();
+      const { error } = await sb.from('pedidos_oracao').insert({ igreja_id: membro.igreja_id, user_id: uid, nome: membro.nome, texto: $('pdT').value.trim(), privado: app.querySelector('[name="pdV"]:checked').value === 'p', anonimo: $('pdA').checked });
+      if (error) { $('pdErro').textContent = 'Não foi possível enviar: ' + error.message; return; } oracaoTela(); };
+    app.querySelectorAll('[data-orar]').forEach(b => b.onclick = async () => { const id = b.dataset.orar;
+      const r = eu.has(id) ? await sb.from('oracao_apoios').delete().eq('pedido_id', id).eq('user_id', uid) : await sb.from('oracao_apoios').insert({ pedido_id: id, user_id: uid });
+      if (r.error) return alert('Sem conexão. Tente de novo.'); oracaoTela(); });
+    app.querySelectorAll('[data-apagar]').forEach(b => b.onclick = async () => { if (!confirm('Apagar este pedido?')) return; await sb.from('pedidos_oracao').delete().eq('id', b.dataset.apagar); oracaoTela(); });
+  }
+  async function testemunhosTela() {
+    app.innerHTML = topoIg('Testemunhos') + '<p class="mut">Carregando…</p>';
+    const { data, error } = await sb.from('testemunhos').select('*').order('publicado_em', { ascending: false }).limit(100);
+    if (location.hash !== '#testemunhos') return;
+    if (error) { app.innerHTML = topoIg('Testemunhos') + '<p class="mut">Os testemunhos ainda não estão disponíveis na sua igreja.</p>'; return; }
+    const pub = data.filter(t => t.status === 'publicado'), meus = data.filter(t => t.user_id === uid && t.status !== 'publicado');
+    app.innerHTML = topoIg('Testemunhos') + `<h1>✨ Testemunhos</h1><p class="dia-vers">"Contai a sua glória entre as nações, as suas maravilhas entre todos os povos" (${BS_BIBLIA.linkar('Salmos 96:3')}).</p>
+      ${pub.map(t => `<article class="card recado"><small class="mut">${esc(t.nome)} · ${new Date(t.publicado_em || t.criado_em).toLocaleDateString('pt-BR')}</small><h3>${esc(t.titulo)}</h3><p style="white-space:pre-wrap">${esc(t.texto)}</p></article>`).join('') || '<p class="mut">Ainda não há testemunhos publicados.</p>'}
+      <details class="card" style="margin-top:14px"><summary><b>✍️ Contar o que Deus fez</b></summary>
+        <form id="fTes" style="margin-top:10px"><label for="tsT">Título</label><input id="tsT" maxlength="120" required placeholder="Ex.: Deus abriu uma porta de emprego">
+        <label for="tsX">Seu testemunho</label><textarea id="tsX" maxlength="4000" required style="min-height:120px"></textarea>
+        <p class="mut" style="font-size:13px">A liderança lê antes de publicar para a igreja.</p><p class="erro" id="tsErro"></p><button class="btn pri">Enviar</button></form></details>
+      ${meus.length ? `<h2>Enviados por você</h2>${meus.map(t => `<div class="card"><b>${esc(t.titulo)}</b> <span class="pill ${t.status === 'pendente' ? 'pend' : ''}">${t.status === 'pendente' ? 'aguardando a liderança' : 'não publicado'}</span></div>`).join('')}` : ''}`;
+    $('fTes').onsubmit = async e => { e.preventDefault();
+      const { error: er } = await sb.from('testemunhos').insert({ igreja_id: membro.igreja_id, user_id: uid, nome: membro.nome, titulo: $('tsT').value.trim(), texto: $('tsX').value.trim() });
+      if (er) { $('tsErro').textContent = 'Não foi possível enviar: ' + er.message; return; } alert('Obrigado! A liderança vai ler o seu testemunho. 🙌'); testemunhosTela(); };
+  }
+
+  // ---------------- notificações no celular ----------------
+  const ehIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const pushPossivel = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!(window.BS_CONFIG || {}).VAPID_PUBLIC;
+  const chaveApp = b => { const p = '='.repeat((4 - b.length % 4) % 4), r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, c => c.charCodeAt(0)); };
+  async function inscricaoAtual() { if (!pushPossivel()) return null; const reg = await navigator.serviceWorker.getRegistration(); return reg ? reg.pushManager.getSubscription() : null; }
+  async function ativarNotificacoes() {
+    if (ehIOS() && !instalado()) throw new Error('No iPhone, primeiro instale o app: toque em Compartilhar ⬆️ e em "Adicionar à Tela de Início". Depois abra pelo ícone e ative aqui.');
+    if (!pushPossivel()) throw new Error('Este aparelho ou navegador não aceita notificações.');
+    const ok = await Notification.requestPermission();
+    if (ok !== 'granted') throw new Error('As notificações foram bloqueadas. Libere nas configurações do navegador para este site.');
+    const reg = await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveApp(BS_CONFIG.VAPID_PUBLIC) });
+    const j = sub.toJSON();
+    const { error } = await sb.from('push_inscricoes').upsert({ endpoint: j.endpoint, user_id: uid, igreja_id: membro.igreja_id, p256dh: j.keys.p256dh, auth: j.keys.auth });
+    if (error) throw new Error('Não foi possível salvar: ' + error.message);
+    await sb.from('notif_prefs').upsert({ user_id: uid, igreja_id: membro.igreja_id }, { onConflict: 'user_id', ignoreDuplicates: true });
+    LS.set('bs-push', 1);
+  }
+  async function desativarNotificacoes() {
+    const sub = await inscricaoAtual(); if (sub) { await sb.from('push_inscricoes').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe().catch(() => {}); }
+    LS.set('bs-push', 0);
+  }
+  async function cartaoNotificacoes() {
+    const box = $('cNotif'); if (!box) return;
+    if (!(window.BS_CONFIG || {}).VAPID_PUBLIC) { box.innerHTML = '<h2 style="margin-top:0">🔔 Notificações</h2><p class="mut">As notificações ainda não foram ligadas na plataforma.</p>'; return; }
+    const sub = await inscricaoAtual(), { data: pr } = await sb.from('notif_prefs').select('*').eq('user_id', uid).maybeSingle();
+    const p = pr || { estudo_hora: null, recados: true, agenda: true };
+    box.innerHTML = `<h2 style="margin-top:0">🔔 Notificações</h2>
+      ${sub ? '<p class="okmsg" style="margin-top:0">Ativadas neste aparelho ✓</p>' : `<p class="mut">Receba os recados da igreja, o aviso antes do culto e o lembrete do seu estudo, mesmo com o app fechado.</p>${ehIOS() && !instalado() ? '<p class="aviso-ios">📱 <b>No iPhone:</b> toque em <b>Compartilhar ⬆️</b> e em <b>"Adicionar à Tela de Início"</b>. Depois abra o app pelo ícone e volte aqui.</p>' : ''}`}
+      <div class="linha-acoes">${sub ? '<button class="btn" id="nDes">Desativar neste aparelho</button><button class="btn" id="nTeste">Testar</button>' : '<button class="btn pri" id="nAt">🔔 Ativar notificações</button>'}</div>
+      <p class="erro" id="nErro"></p>
+      ${sub ? `<label for="nHora" style="margin-top:12px">Lembrete do estudo</label><select id="nHora"><option value="">Desligado</option>${Array.from({ length: 17 }, (_, i) => i + 6).map(h => `<option value="${h}" ${p.estudo_hora === h ? 'selected' : ''}>Todo dia às ${h}h</option>`).join('')}</select>
+        <label class="perm" style="margin-top:8px"><input type="checkbox" id="nRec" ${p.recados !== false ? 'checked' : ''}><span><b>Recados da igreja e do meu líder</b></span></label>
+        <label class="perm"><input type="checkbox" id="nAg" ${p.agenda !== false ? 'checked' : ''}><span><b>Lembretes da agenda</b><small>Ex.: 1 hora antes do culto e da célula.</small></span></label>
+        <p class="mut" id="nEst" style="font-size:13px"></p>` : ''}`;
+    const erro = t => { const e = $('nErro'); if (e) e.textContent = t; };
+    if ($('nAt')) $('nAt').onclick = async () => { $('nAt').disabled = true; try { await ativarNotificacoes(); cartaoNotificacoes(); } catch (err) { erro(err.message); $('nAt').disabled = false; } };
+    if ($('nDes')) $('nDes').onclick = async () => { await desativarNotificacoes(); cartaoNotificacoes(); };
+    if ($('nTeste')) $('nTeste').onclick = async () => { const r = await navigator.serviceWorker.ready; r.showNotification('🔔 Tudo certo!', { body: 'É assim que os avisos vão aparecer.', icon: 'assets/icone-192.png' }); };
+    const salvar = async () => { $('nEst').textContent = 'Salvando…';
+      const { error } = await sb.from('notif_prefs').upsert({ user_id: uid, igreja_id: membro.igreja_id, estudo_hora: $('nHora').value === '' ? null : +$('nHora').value, recados: $('nRec').checked, agenda: $('nAg').checked, atualizado_em: new Date().toISOString() });
+      $('nEst').textContent = error ? 'Não foi possível salvar: ' + error.message : 'Salvo ✓'; };
+    ['nHora', 'nRec', 'nAg'].forEach(id => { if ($(id)) $(id).onchange = salvar; });
+  }
+  // Convite discreto no Início (uma vez a cada 15 dias, até ativar)
+  async function convitePush() {
+    const box = $('iniPush'); if (!box || !pushPossivel() || LS.get('bs-push', 0)) return;
+    if (Date.now() - LS.get('bs-push-adiado', 0) < 15 * 864e5) return;
+    if (await inscricaoAtual()) { LS.set('bs-push', 1); return; }
+    box.innerHTML = `<div class="aviso-ev"><span class="ar-ico">🔔</span><span><b>Ative os avisos</b><small>Recados, culto e lembrete do estudo, mesmo com o app fechado.</small></span><a class="btn peq pri" href="#conta">Ativar</a><button class="btn peq" id="pushDepois" aria-label="Agora não">✕</button></div>`;
+    $('pushDepois').onclick = () => { LS.set('bs-push-adiado', Date.now()); box.innerHTML = ''; };
+  }
+
   // ---------------- igreja: marca no topo, cor, "Nossa igreja" e foto de perfil ----------------
   function marcaIgreja() {
     if (!igreja) return;
@@ -1029,10 +1183,16 @@
   }
   async function igrejaTela() {
     if (!igreja) { location.hash = '#inicio'; return; }
-    const paras = String(igreja.historia || '').split(/\n{2,}|\n/).map(t => t.trim()).filter(Boolean);
+    if (recados === null) carregarIgrejaVida().then(() => { if (location.hash === '#igreja') igrejaTela(); });
+    const paras = String(igreja.historia || '').split(/\n{2,}|\n/).map(t => t.trim()).filter(Boolean), n = naoLidos().length, ev = proximos(8)[0];
     app.innerHTML = `<div class="pg-topo"><a class="voltar" href="#inicio" aria-label="Voltar">${IC.volta}</a><span class="onde">Nossa igreja</span><span style="width:44px"></span></div>
       <section class="igreja-capa"><div class="igreja-logo" id="igLogo">⛪</div><h1>${esc(igreja.nome)}</h1>${igreja.cidade ? `<p class="mut">${esc(igreja.cidade)}</p>` : ''}</section>
-      ${paras.length ? `<div class="card igreja-hist"><h2 style="margin-top:0">Nossa história</h2>${paras.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : '<p class="mut">A história da igreja ainda não foi escrita.</p>'}`;
+      <div class="ig-grade">
+        <a class="ig-bt" href="#recados"><span>📣</span><b>Recados</b>${n ? `<i class="badge">${n}</i>` : ''}</a>
+        <a class="ig-bt" href="#agenda"><span>📅</span><b>Agenda</b>${ev ? `<small>${esc(ev.a.titulo)} · ${esc(quandoEv(ev.d))}</small>` : ''}</a>
+        <a class="ig-bt" href="#oracao"><span>🙏</span><b>Oração</b><small>Pedir e orar uns pelos outros</small></a>
+        <a class="ig-bt" href="#testemunhos"><span>✨</span><b>Testemunhos</b><small>O que Deus tem feito</small></a></div>
+      ${paras.length ? `<div class="card igreja-hist"><h2 style="margin-top:0">Nossa história</h2>${paras.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}`;
     if (igreja.logo) { const u = await BS.urlArquivo(igreja.logo); const el = $('igLogo'); if (u && el) el.innerHTML = `<img src="${esc(u)}" alt="Logo da ${esc(igreja.nome)}">`; }
   }
   function ligarFoto() {
@@ -1066,11 +1226,12 @@
         <p class="mut">Desmarque se este aparelho for usado por outras pessoas: o acesso termina ao fechar o navegador.</p>
         <p style="margin:14px 0 4px"><b>Tamanho da letra</b></p><div class="linha-acoes"><button class="btn" id="cfMenos">A− Diminuir</button><button class="btn" id="cfMais">A+ Aumentar</button></div>
         <p style="margin:14px 0 4px"><b>Aparência</b></p><div class="linha-acoes" id="cfTema">${[['claro', '☀️ Claro'], ['creme', '📜 Creme'], ['escuro', '🌙 Escuro']].map(([k, t]) => `<button class="btn${(document.documentElement.dataset.tema || 'claro') === k ? ' pri' : ''}" data-tema="${k}">${t}</button>`).join('')}</div></div>
+      <div class="card" id="cNotif" style="margin-top:14px"></div>
       <div class="card" style="margin-top:14px"><h2 style="margin-top:0">Trocar senha</h2>
         <form id="fSenha"><label for="s1">Nova senha (mínimo 6 caracteres)</label><input id="s1" type="password" minlength="6" autocomplete="new-password" required>
         <label for="s2">Repita a nova senha</label><input id="s2" type="password" minlength="6" autocomplete="new-password" required>
         <p class="erro" id="sErro"></p><p class="okmsg" id="sOk"></p><button class="btn pri">Salvar nova senha</button></form></div>`;
-    ligarFoto();
+    ligarFoto(); cartaoNotificacoes();
     $('cfMenos').onclick = () => mudarFonte(-1); $('cfMais').onclick = () => mudarFonte(1);
     $('cfTema').querySelectorAll('[data-tema]').forEach(b => b.onclick = () => { BS.mudarTema(b.dataset.tema); $('cfTema').querySelectorAll('[data-tema]').forEach(x => x.classList.toggle('pri', x === b)); });
     $('cLembrar').onchange = async e => {
