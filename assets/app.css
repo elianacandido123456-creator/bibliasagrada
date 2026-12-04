@@ -647,3 +647,17 @@ html[data-tema="escuro"] .pres.on{background:#173325;color:#BFE3CD}
 html[data-tema="escuro"] .etapa.on{background:#173325;color:#BFE3CD}
 .barra{height:6px;background:var(--lin);border-radius:999px;overflow:hidden}.barra i{display:block;height:100%;background:var(--az)}
 .passo{margin-bottom:10px}.passo.feito{opacity:.75}
+/* Etapa 1: convite, boas-vindas, pedidos */
+.conv-topo{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.conv-topo b{font-size:17px}
+.conv-mais{margin:14px 0 4px;border:1px solid var(--lin);border-radius:12px;padding:10px 12px}
+.conv-mais summary{cursor:pointer;font-weight:600}
+.perm a{color:var(--az)}
+.bv-fundo{position:fixed;inset:0;background:rgba(10,20,30,.55);display:grid;place-items:center;z-index:50;padding:16px}
+.bv-card{background:var(--card);color:var(--ink);border-radius:20px;max-width:380px;width:100%;padding:26px 22px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.bv-ic{font-size:54px;line-height:1}
+.bv-card h2{margin:12px 0 6px}
+.bv-pontos{display:flex;gap:6px;justify-content:center;margin:14px 0}
+.bv-pontos i{width:8px;height:8px;border-radius:50%;background:var(--lin)}
+.bv-pontos i.on{background:var(--az);width:20px;border-radius:4px}
+.pedido-cel{border:2px solid var(--az);background:var(--azc)}

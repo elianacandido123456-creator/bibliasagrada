@@ -94,10 +94,14 @@
   }
 
   const hoje = () => new Date();
-  function diasDesde(iso) { if (!iso) return null; return Math.floor((hoje() - new Date(iso)) / 864e5); }
+  // dias de calendário (no fuso do aparelho): "hoje" vale o dia todo, sem o erro de "-1 dias"
+  function diasDesde(iso) {
+    if (!iso) return null; const a = new Date(iso), h = hoje(); if (isNaN(a)) return null;
+    return Math.round((new Date(h.getFullYear(), h.getMonth(), h.getDate()) - new Date(a.getFullYear(), a.getMonth(), a.getDate())) / 864e5);
+  }
   function quando(iso) {
     const d = diasDesde(iso); if (d === null) return 'nunca';
-    if (d === 0) return 'hoje'; if (d === 1) return 'ontem'; return `há ${d} dias`;
+    if (d === 0) return 'hoje'; if (d === 1) return 'ontem'; if (d === -1) return 'amanhã'; if (d < 0) return `em ${-d} dias`; return `há ${d} dias`;
   }
 
   // tamanho da fonte

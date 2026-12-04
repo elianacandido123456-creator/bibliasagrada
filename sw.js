@@ -3,7 +3,7 @@
 // - livros da Bíblia: usa a cópia guardada; se não tiver, busca e guarda
 // - biblioteca do Supabase e fontes: cópia guardada, atualizada em segundo plano
 // Dados do Supabase (login, progresso, anotações) nunca passam por aqui.
-const APP = 'bs-app-v29', BIBLIA = 'bs-biblia-v1', EXTRA = 'bs-extra-v1';
+const APP = 'bs-app-v30', BIBLIA = 'bs-biblia-v1', EXTRA = 'bs-extra-v1';
 const BASICOS = ['./', 'index.html', 'assets/app.css', 'assets/config.js', 'assets/comum.js', 'assets/biblia.js', 'assets/livros.js', 'assets/glossario.js', 'assets/citacoes.js', 'assets/quiz.js', 'assets/planos.js', 'assets/app.js', 'manifest.webmanifest', 'assets/icone-192.png'];
 
 self.addEventListener('install', e => {
@@ -63,7 +63,7 @@ self.addEventListener('push', e => {
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const alvo = new URL('index.html' + (e.notification.data && e.notification.data.url || ''), self.registration.scope).href;
+  const u = (e.notification.data && e.notification.data.url) || '', alvo = new URL(u.startsWith('admin.html') ? u : 'index.html' + u, self.registration.scope).href;
   e.waitUntil((async () => {
     const abertas = await clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of abertas) if (c.url.startsWith(self.registration.scope)) { await c.focus(); return c.navigate(alvo).catch(() => {}); }

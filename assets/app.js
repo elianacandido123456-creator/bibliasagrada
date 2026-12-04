@@ -154,7 +154,7 @@
     }
     marcaIgreja();
     carregarIgrejaVida();
-    if (m.papel === 'admin' || (m.papel === 'lider' && (m.permissoes || []).length)) $('btAdmin').classList.remove('oculto');
+    if (m.papel === 'admin' || m.papel === 'lider') { const ba = $('btAdmin'); ba.classList.remove('oculto'); if (m.papel === 'lider') { ba.textContent = 'Área do líder'; ba.title = 'Área do líder'; } }
     $('btConta').classList.remove('oculto');
     try { C = await carregarConteudo(); } catch (e) { app.innerHTML = `<p class="erro">${esc(e.message)}</p>`; return; }
     for (const [sl, p] of Object.entries(C.paginas)) {
@@ -233,6 +233,20 @@
   }
 
   // ---------------- primeiro acesso ----------------
+  // O link mostra a igreja, a célula e o líder; a pessoa só cria a senha (e, se quiser, foto e aniversário)
+  const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const camposAniv = (p = {}) => `<label>Aniversário <span class="mut">(opcional)</span></label><div class="linha-acoes" style="flex-wrap:nowrap">
+      <select id="aDia" aria-label="Dia" style="width:auto"><option value="">Dia</option>${Array.from({ length: 31 }, (_, i) => `<option ${p.aniv_dia === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select>
+      <select id="aMes" aria-label="Mês"><option value="">Mês</option>${MESES.map((m, i) => `<option value="${i + 1}" ${p.aniv_mes === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select>
+      <input id="aAno" inputmode="numeric" maxlength="4" placeholder="Ano (opcional)" value="${p.aniv_ano || ''}" aria-label="Ano" style="width:9em"></div>
+    <label for="aSexo">Nas mensagens, chamar você de</label><select id="aSexo"><option value="">Prefiro não dizer</option><option value="M" ${p.sexo === 'M' ? 'selected' : ''}>Irmão</option><option value="F" ${p.sexo === 'F' ? 'selected' : ''}>Irmã</option></select>`;
+  const lerAniv = () => ({ p_dia: +$('aDia').value || null, p_mes: +$('aMes').value || null, p_ano: +$('aAno').value || null, p_sexo: $('aSexo').value || null });
+  function validaAniv(v) {
+    if (!!v.p_dia !== !!v.p_mes) return 'Escolha o dia e o mês do aniversário (ou deixe os dois em branco).';
+    if (v.p_ano && (v.p_ano < 1900 || v.p_ano > new Date().getFullYear())) return 'Ano de nascimento inválido.';
+    if (v.p_dia) { const ano = v.p_ano || 2024, d = new Date(ano, v.p_mes - 1, v.p_dia); if (d.getMonth() !== v.p_mes - 1) return 'Essa data não existe.'; }
+    return '';
+  }
   async function telaConvite(token, session) {
     if (session) await sb.auth.signOut();
     const { data, error } = await sb.rpc('convite_info', { p_token: token });
@@ -242,26 +256,46 @@
       limparUrl();
       return telaLogin('Este link de convite é inválido ou já foi usado. Se você já criou sua senha, entre abaixo.');
     }
+    if (info.igreja_cor) BS.aplicarCorIgreja(info.igreja_cor);
+    const logo = info.igreja_logo ? sb.storage.from('igrejas-publico').getPublicUrl(info.igreja_logo).data.publicUrl : '';
+    const primeiro = String(info.nome || '').split(' ')[0], DS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+    const papelTxt = info.papel === 'admin' ? 'como <b>administrador(a)</b>' : info.papel === 'lider' ? (info.lider_da_celula && info.celula ? `como <b>líder da ${esc(info.celula)}</b>` : 'como <b>líder</b>') : '';
+    const quem = info.lider && info.papel === 'membro' ? `O líder <b>${esc(info.lider.split(' ')[0])}</b> convidou você` : 'Você foi convidado(a)';
+    const para = info.papel === 'membro' && info.celula ? ` para a <b>${esc(info.celula)}</b>` : '';
     app.innerHTML = `<div class="auth"><div class="card">
-      <h1>Bem-vindo(a)!</h1><p>Confirme seu nome e crie uma senha para acessar o estudo.</p>
+      <div class="conv-topo"><div class="igreja-logo peq">${logo ? `<img src="${esc(logo)}" alt="">` : '⛪'}</div><b>${esc(info.igreja || 'Bíblia Sagrada')}</b></div>
+      <h1 style="margin-bottom:6px">Olá, ${esc(primeiro)}! 👋</h1>
+      <p style="margin-top:0">${quem}${papelTxt ? ' ' + papelTxt : ''}${para} da <b>${esc(info.igreja || 'igreja')}</b> no app Bíblia Sagrada.</p>
+      ${info.celula && info.celula_dia != null ? `<p class="aviso-ev" style="margin:0 0 6px"><span class="ar-ico">🏠</span><span><b>${esc(info.celula)}</b><small>Toda ${DS[info.celula_dia]}${info.celula_hora ? ' às ' + String(info.celula_hora).slice(0, 5) : ''}</small></span></p>` : ''}
+      <p class="mut" style="margin-top:12px">Falta pouco: crie sua senha.</p>
       <form id="fConv">
         <label for="cNome">Seu nome</label><input id="cNome" value="${esc(info.nome)}" required maxlength="120">
         <label>Telefone</label><input value="${esc(telefoneFormatado(info.telefone))}" disabled>
         <label for="cSenha">Crie uma senha (mínimo 6 caracteres)</label><input id="cSenha" type="password" autocomplete="new-password" minlength="6" required>
         <label for="cSenha2">Repita a senha</label><input id="cSenha2" type="password" autocomplete="new-password" minlength="6" required>
+        <details class="conv-mais"><summary>Foto e aniversário (opcional)</summary>
+          <label>Foto de perfil</label><div class="foto-linha"><div class="avatar grande" id="cvFoto">${esc(primeiro.charAt(0) || '?')}</div><label class="btn peq" style="cursor:pointer">📷 Escolher foto<input type="file" id="cvFotoArq" accept="image/*" hidden></label></div>
+          ${camposAniv()}</details>
+        <label class="perm" style="margin-top:12px"><input type="checkbox" id="cLgpd"><span>Li e aceito os <a href="termos.html" target="_blank" rel="noopener">termos de uso e a política de privacidade</a>.<small>Seus dados ficam com a sua igreja. Suas anotações são só suas: nem o pastor nem o líder conseguem ler.</small></span></label>
+        <label class="perm"><input type="checkbox" id="cZap"><span>Aceito receber mensagens da igreja pelo WhatsApp<small>Recados e parabéns. Você pode mudar depois em Conta.</small></span></label>
         ${caixaLembrar()}
         <p class="erro" id="cErro"></p>
         <button class="btn pri" style="width:100%">Criar meu acesso</button>
       </form>
-      <p class="mut">Guarde sua senha. Para entrar depois, use seu telefone e esta senha.</p>
+      <p class="mut">Para entrar depois, use seu telefone e esta senha.</p>
     </div></div>`;
+    let fotoBlob = null;
+    $('cvFotoArq').onchange = async e => { const f = e.target.files[0]; if (!f) return;
+      try { fotoBlob = await BS.redimensionar(f, 400, 'image/jpeg'); const el = $('cvFoto'); el.style.backgroundImage = `url("${URL.createObjectURL(fotoBlob)}")`; el.classList.add('com-foto'); el.textContent = ''; } catch (err) { $('cErro').textContent = err.message; } };
     $('fConv').onsubmit = async e => {
       e.preventDefault();
       const erro = t => { $('cErro').textContent = t; bt.disabled = false; };
-      const bt = e.target.querySelector('button');
-      const senha = $('cSenha').value;
+      const bt = e.target.querySelector('button[class~="pri"]');
+      const senha = $('cSenha').value, an = lerAniv();
       if (senha.length < 6) return erro('A senha precisa ter pelo menos 6 caracteres.');
       if (senha !== $('cSenha2').value) return erro('As senhas não são iguais.');
+      const ea = validaAniv(an); if (ea) return erro(ea);
+      if (!$('cLgpd').checked) return erro('Para continuar, aceite os termos de uso e a política de privacidade.');
       bt.disabled = true;
       setLembrar($('lembrar').checked);
       const email = emailInterno(info.telefone);
@@ -271,11 +305,38 @@
         if (e1) return erro('Já existe uma conta para este telefone. Volte para a tela de entrar.');
       } else if (e1) return erro('Não foi possível criar o acesso: ' + e1.message);
       if (!su.session) return erro('Não foi possível concluir. Avise o responsável: a confirmação de e-mail precisa estar desligada no Supabase.');
-      const { error: e2 } = await sb.rpc('aceitar_convite', { p_token: token, p_nome: $('cNome').value });
+      let { error: e2 } = await sb.rpc('aceitar_convite2', { p_token: token, p_nome: $('cNome').value, ...an, p_lgpd: true, p_whatsapp: $('cZap').checked });
+      if (e2 && /aceitar_convite2|function/i.test(e2.message)) ({ error: e2 } = await sb.rpc('aceitar_convite', { p_token: token, p_nome: $('cNome').value }));
       if (e2) return erro('Não foi possível ativar o convite: ' + e2.message);
+      const { data: me } = await sb.from('membros').select('igreja_id').eq('user_id', su.user.id).maybeSingle();
+      if (fotoBlob && me) { try { const cam = `${me.igreja_id}/fotos/${su.user.id}.jpg`; await BS.enviarImagem(cam, fotoBlob, 'image/jpeg'); await sb.rpc('salvar_minha_foto', { p_foto: cam }); } catch (err) {} }
       limparUrl();
-      entrar(su.user);
+      await entrar(su.user);
+      boasVindas();
     };
+  }
+  // 3 telas de boas-vindas depois do primeiro acesso (com ativar avisos e instalar o app)
+  function boasVindas() {
+    const ios = ehIOS(), inst = instalado();
+    const P = [
+      ['📖', 'Estude a Bíblia', 'Planos de leitura, estudos por tema, a Bíblia completa e o versículo do dia. Suas anotações são só suas.'],
+      ['⛪', 'Sua igreja aqui', 'Recados, agenda, sua célula, seu discipulado e pedidos de oração, tudo num lugar só.'],
+      ['🔔', 'Ative os avisos', inst ? 'Receba os recados e o lembrete da célula e do culto, mesmo com o app fechado.'
+        : ios ? 'No iPhone, primeiro instale: toque em Compartilhar ⬆️ e em "Adicionar à Tela de Início". Depois abra pelo ícone e ative os avisos em Conta.'
+        : 'Instale o app (menu ⋮ do navegador → "Instalar app" ou "Adicionar à tela inicial") e ative os avisos para receber recados e lembretes.']];
+    let i = 0;
+    const d = document.createElement('div'); d.className = 'bv-fundo'; document.body.appendChild(d);
+    const pinta = () => { const [ic, t, x] = P[i];
+      d.innerHTML = `<div class="bv-card" role="dialog" aria-modal="true" aria-label="${esc(t)}"><div class="bv-ic">${ic}</div><h2>${esc(t)}</h2><p>${esc(x)}</p>
+        <div class="bv-pontos">${P.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div><p class="erro" id="bvErro"></p>
+        <div class="linha-acoes" style="justify-content:center">${i < 2 ? '<button class="btn" id="bvPular">Pular</button><button class="btn pri" id="bvProx">Próximo</button>'
+          : `${!ios || inst ? '<button class="btn pri" id="bvAtivar">Ativar avisos</button>' : ''}<button class="btn${!ios || inst ? '' : ' pri'}" id="bvFim">Começar</button>`}</div></div>`;
+      if ($('bvProx')) $('bvProx').onclick = () => { i++; pinta(); };
+      if ($('bvPular')) $('bvPular').onclick = () => d.remove();
+      if ($('bvFim')) $('bvFim').onclick = () => d.remove();
+      if ($('bvAtivar')) $('bvAtivar').onclick = async () => { try { await ativarNotificacoes(); LS.set('bs-push', 1); d.remove(); } catch (err) { $('bvErro').textContent = err.message; } };
+    };
+    pinta();
   }
 
   // ---------------- rotas ----------------
@@ -1025,7 +1086,7 @@
   }
 
   // ---------------- vida da igreja: recados (com aviso de novo), agenda, oração e testemunhos ----------------
-  let recados = null, recadosLidos = new Set(), agendaIg = null, minhaCel = null, meusPassos = null, meuDisc = null;
+  let recados = null, recadosLidos = new Set(), agendaIg = null, minhaCel = null, meusPassos = null, meuDisc = null, meusPedidos = [], meuPerfil = null;
   async function carregarIgrejaVida() {
     const [r, l, a, ce, ps, dc] = await Promise.all([
       sb.from('recados').select('id,titulo,texto,autor_nome,publico,publicar_em,expira_em').order('publicar_em', { ascending: false }).limit(50),
@@ -1035,6 +1096,9 @@
       sb.rpc('integracao_situacao', { p_membro: membro.id }),
       sb.rpc('meu_discipulado')
     ]);
+    const [pv, pf] = await Promise.all([sb.rpc('vinculo_pedidos_lista'), sb.rpc('meu_perfil')]);
+    if (!pv.error) meusPedidos = (pv.data || []).filter(x => x.e_comigo && x.status === 'pendente');
+    if (!pf.error) meuPerfil = (pf.data || [])[0] || null;
     if (!ps.error) meusPassos = ps.data || [];
     if (!dc.error) meuDisc = (dc.data || [])[0] || null;
     if (!ce.error) { minhaCel = (ce.data || [])[0] || null; LS.set('bs-celula', minhaCel); } else minhaCel = LS.get('bs-celula', null);
@@ -1054,8 +1118,38 @@
       if (a.data) { const d = new Date(a.data + 'T00:00'); d.setHours(h, m); if (d >= new Date()) out.push({ a, d }); continue; }
       for (let k = 0; k < dias; k++) { const d = new Date(hoje); d.setDate(d.getDate() + k); if (d.getDay() !== a.dia_semana) continue; d.setHours(h, m); if (d >= new Date()) out.push({ a, d }); }
     }
+    const pd = meuDisc && proxDisc(meuDisc); if (pd) out.push({ a: { id: 'disc', titulo: '🤝 Discipulado com ' + meuDisc.discipulador.split(' ')[0], local: meuDisc.modo === 'online' ? 'online' : meuDisc.local }, d: pd });
     return out.sort((x, y) => x.d - y.d);
   }
+  // Próximo encontro do discipulado (dias/horários combinados; quinzenal conta a partir do início; mensal = 1ª semana do mês)
+  function proxDisc(d) {
+    const hs = d.horarios || []; if (!hs.length) return null;
+    const agora = new Date(), h0 = new Date(); h0.setHours(0, 0, 0, 0); const ini = new Date(d.inicio + 'T00:00');
+    for (let k = 0; k < 70; k++) {
+      const dia = new Date(h0); dia.setDate(dia.getDate() + k);
+      if (d.ate && dia > new Date(d.ate + 'T23:59')) return null;
+      if (dia < ini) continue;
+      if (d.frequencia === 'quinzenal' && Math.floor(Math.round((dia - ini) / 864e5) / 7) % 2 !== 0) continue;
+      if (d.frequencia === 'mensal' && dia.getDate() > 7) continue;
+      for (const h of hs.filter(x => x.d === dia.getDay()).sort((a, b) => a.h.localeCompare(b.h))) { const t = new Date(dia), [hh, mm] = h.h.split(':'); t.setHours(+hh, +mm); if (t >= agora) return t; }
+    }
+    return null;
+  }
+  const DIAS_C = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  // Pedido para entrar na célula (o líder adicionou e a igreja pede confirmação)
+  const cartaoPedidos = () => meusPedidos.map(p => `<div class="card pedido-cel" style="margin:0 0 12px"><p style="margin:0">📩 <b>${esc((p.pedido_por || 'Um líder').split(' ')[0])}</b> quer adicionar você à <b>${esc(p.celula)}</b>.</p>
+    <div class="linha-acoes" style="margin-top:10px"><button class="btn pri peq" data-pv="${p.id}" data-v="1">Aceitar</button><button class="btn peq" data-pv="${p.id}" data-v="0">Agora não</button></div></div>`).join('');
+  function ligarPedidos(raiz) {
+    raiz.querySelectorAll('[data-pv]').forEach(b => b.onclick = async () => {
+      b.disabled = true; const { error } = await sb.rpc('responder_vinculo', { p_id: b.dataset.pv, p_aceitar: b.dataset.v === '1' });
+      if (error) { b.disabled = false; return alert('Não foi possível responder: ' + error.message); }
+      meusPedidos = meusPedidos.filter(x => x.id !== b.dataset.pv); await carregarIgrejaVida(); rota();
+    });
+  }
+  // Quem já usava o app antes dos termos: pede o aceite uma vez
+  const cartaoTermos = () => meuPerfil && !meuPerfil.lgpd_aceite_em ? `<div class="card" style="margin:0 0 12px"><p style="margin:0">🔒 Atualizamos os <a href="termos.html" target="_blank" rel="noopener">termos de uso e a política de privacidade</a>. Suas anotações continuam só suas.</p>
+    <button class="btn pri peq" id="btTermos" style="margin-top:10px">Li e aceito</button></div>` : '';
+  function ligarTermos() { const b = $('btTermos'); if (b) b.onclick = async () => { const { error } = await sb.rpc('aceitar_termos'); if (error) return alert(error.message); meuPerfil.lgpd_aceite_em = new Date().toISOString(); b.closest('.card').remove(); }; }
   const quandoEv = d => { const h = new Date(); h.setHours(0, 0, 0, 0); const k = Math.round((new Date(d).setHours(0, 0, 0, 0) - h) / 864e5);
     const hr = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     return (k === 0 ? 'Hoje' : k === 1 ? 'Amanhã' : d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' })) + ' às ' + hr; };
@@ -1065,8 +1159,9 @@
     document.title = (n ? `(${n}) ` : '') + 'Bíblia Sagrada · Estudo';
     const box = $('iniIgreja'); if (!box) return;
     const r = naoLidos()[0], ev = proximos(8)[0];
-    box.innerHTML = (r ? `<a class="aviso-recado" href="#recados"><span class="ar-ico">📣</span><span><small>${n > 1 ? n + ' recados novos' : 'Recado novo'} · ${esc(r.autor_nome)}</small><b>${esc(r.titulo)}</b></span>${IC.seta}</a>` : '')
+    box.innerHTML = cartaoPedidos() + cartaoTermos() + (r ? `<a class="aviso-recado" href="#recados"><span class="ar-ico">📣</span><span><small>${n > 1 ? n + ' recados novos' : 'Recado novo'} · ${esc(r.autor_nome)}</small><b>${esc(r.titulo)}</b></span>${IC.seta}</a>` : '')
       + (ev ? `<a class="aviso-ev" href="#agenda"><span class="ar-ico">📅</span><span><small>${esc(quandoEv(ev.d))}</small><b>${esc(ev.a.titulo)}</b>${ev.a.local ? `<small>${esc(ev.a.local)}</small>` : ''}</span>${IC.seta}</a>` : '');
+    ligarPedidos(box); ligarTermos();
   }
   const topoIg = (tit, volta = '#igreja') => `<div class="pg-topo"><a class="voltar" href="${volta}" aria-label="Voltar">${IC.volta}</a><span class="onde">${esc(tit)}</span><span style="width:44px"></span></div>`;
   async function recadosTela() {
@@ -1143,7 +1238,9 @@
     const { data: enc } = await sb.from('discipulado_encontros').select('data,tema,combinado').eq('discipulado_id', d.id).order('data', { ascending: false });
     const tel = d.discipulador_tel ? String(d.discipulador_tel).replace(/\D/g, '') : '';
     app.innerHTML = topoIg('Meu discipulado') + `<h1>🤝 Meu discipulado</h1>
-      <div class="card"><p style="margin:0"><b>${esc(d.discipulador)}</b> caminha com você desde ${new Date(d.inicio + 'T12:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })}.</p>
+      <div class="card"><p style="margin:0"><b>${esc(d.discipulador)}</b> caminha com você desde ${new Date(d.inicio + 'T12:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })}${d.ate ? ' até ' + new Date(d.ate + 'T12:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' }) : ''}.${d.total_encontros ? ` Encontro ${d.encontros || 0} de ${d.total_encontros}.` : ''}</p>
+        ${(d.horarios || []).length ? `<p style="margin:10px 0 0">📅 ${esc(d.horarios.map(h => DIAS_C[h.d] + ' às ' + h.h).join(' e '))} · ${{ semanal: 'toda semana', quinzenal: 'a cada 15 dias', mensal: '1 vez por mês' }[d.frequencia] || ''}${d.modo === 'online' ? ' · online' : d.local ? ' · ' + esc(d.local) : ''}</p>` : ''}
+        ${(() => { const t = proxDisc(d); return t ? `<p class="aviso-ev" style="margin:10px 0 0"><span class="ar-ico">⏰</span><span><small>Próximo encontro</small><b>${esc(quandoEv(t))}</b></span></p>` : ''; })()}
         ${tel ? `<a class="btn pri" style="margin-top:10px" target="_blank" rel="noopener" href="https://api.whatsapp.com/send?phone=${tel}">💬 Falar no WhatsApp</a>` : ''}
         ${d.estudo && C.paginas[d.estudo] ? `<p style="margin:12px 0 0">📖 Estudando juntos: <a href="#p-${esc(d.estudo)}">${esc(C.paginas[d.estudo].titulo)}</a></p>` : ''}</div>
       <p class="dia-vers">"E o que de mim ouviste entre muitas testemunhas, confia-o a pessoas fiéis, que sejam competentes para ensinar também a outros" (${BS_BIBLIA.linkar('2 Timóteo 2:2')}).</p>
@@ -1304,7 +1401,7 @@
     if (recados === null) carregarIgrejaVida().then(() => { if (location.hash === '#igreja') igrejaTela(); });
     const paras = String(igreja.historia || '').split(/\n{2,}|\n/).map(t => t.trim()).filter(Boolean), n = naoLidos().length, ev = proximos(8)[0];
     app.innerHTML = `<div class="pg-topo"><a class="voltar" href="#inicio" aria-label="Voltar">${IC.volta}</a><span class="onde">Nossa igreja</span><span style="width:44px"></span></div>
-      <section class="igreja-capa"><div class="igreja-logo" id="igLogo">⛪</div><h1>${esc(igreja.nome)}</h1>${igreja.cidade ? `<p class="mut">${esc(igreja.cidade)}</p>` : ''}</section>
+      ${cartaoPedidos()}<section class="igreja-capa"><div class="igreja-logo" id="igLogo">⛪</div><h1>${esc(igreja.nome)}</h1>${igreja.cidade ? `<p class="mut">${esc(igreja.cidade)}</p>` : ''}</section>
       <div class="ig-grade">
         <a class="ig-bt" href="#recados"><span>📣</span><b>Recados</b>${n ? `<i class="badge">${n}</i>` : ''}</a>
         ${meusPassos && meusPassos.length && meusPassos.some(x => !x.feito) ? `<a class="ig-bt" href="#passos"><span>🌱</span><b>Primeiros passos</b><small>${meusPassos.filter(x => x.feito).length} de ${meusPassos.length} concluídos</small></a>` : ''}
@@ -1314,6 +1411,7 @@
         <a class="ig-bt" href="#oracao"><span>🙏</span><b>Oração</b><small>Pedir e orar uns pelos outros</small></a>
         <a class="ig-bt" href="#testemunhos"><span>✨</span><b>Testemunhos</b><small>O que Deus tem feito</small></a></div>
       ${paras.length ? `<div class="card igreja-hist"><h2 style="margin-top:0">Nossa história</h2>${paras.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}`;
+    ligarPedidos(app);
     if (igreja.logo) { const u = await BS.urlArquivo(igreja.logo); const el = $('igLogo'); if (u && el) el.innerHTML = `<img src="${esc(u)}" alt="Logo da ${esc(igreja.nome)}">`; }
   }
   function ligarFoto() {
@@ -1347,12 +1445,13 @@
         <p class="mut">Desmarque se este aparelho for usado por outras pessoas: o acesso termina ao fechar o navegador.</p>
         <p style="margin:14px 0 4px"><b>Tamanho da letra</b></p><div class="linha-acoes"><button class="btn" id="cfMenos">A− Diminuir</button><button class="btn" id="cfMais">A+ Aumentar</button></div>
         <p style="margin:14px 0 4px"><b>Aparência</b></p><div class="linha-acoes" id="cfTema">${[['claro', '☀️ Claro'], ['creme', '📜 Creme'], ['escuro', '🌙 Escuro']].map(([k, t]) => `<button class="btn${(document.documentElement.dataset.tema || 'claro') === k ? ' pri' : ''}" data-tema="${k}">${t}</button>`).join('')}</div></div>
+      <div class="card" id="cDados" style="margin-top:14px"><h2 style="margin-top:0">Meus dados</h2><div id="cDadosC"><p class="mut">Carregando…</p></div></div>
       <div class="card" id="cNotif" style="margin-top:14px"></div>
       <div class="card" style="margin-top:14px"><h2 style="margin-top:0">Trocar senha</h2>
         <form id="fSenha"><label for="s1">Nova senha (mínimo 6 caracteres)</label><input id="s1" type="password" minlength="6" autocomplete="new-password" required>
         <label for="s2">Repita a nova senha</label><input id="s2" type="password" minlength="6" autocomplete="new-password" required>
         <p class="erro" id="sErro"></p><p class="okmsg" id="sOk"></p><button class="btn pri">Salvar nova senha</button></form></div>`;
-    ligarFoto(); cartaoNotificacoes();
+    ligarFoto(); cartaoNotificacoes(); meusDados();
     $('cfMenos').onclick = () => mudarFonte(-1); $('cfMais').onclick = () => mudarFonte(1);
     $('cfTema').querySelectorAll('[data-tema]').forEach(b => b.onclick = () => { BS.mudarTema(b.dataset.tema); $('cfTema').querySelectorAll('[data-tema]').forEach(x => x.classList.toggle('pri', x === b)); });
     $('cLembrar').onchange = async e => {
@@ -1367,6 +1466,23 @@
       const { error } = await sb.auth.updateUser({ password: $('s1').value });
       if (error) return ($('sErro').textContent = 'Não foi possível trocar a senha: ' + error.message);
       e.target.reset(); $('sOk').textContent = 'Senha alterada ✓';
+    };
+  }
+
+  async function meusDados() {
+    const box = $('cDadosC'); if (!box) return;
+    const { data, error } = await sb.rpc('meu_perfil'); if (!box.isConnected) return;
+    if (error) { box.innerHTML = '<p class="mut">Disponível em breve.</p>'; return; }
+    const p = (data || [])[0] || {};
+    box.innerHTML = `${camposAniv(p)}
+      <label class="perm" style="margin-top:12px"><input type="checkbox" id="dOculto" ${p.aniv_oculto ? 'checked' : ''}><span>Não mostrar meu aniversário para os líderes</span></label>
+      <label class="perm"><input type="checkbox" id="dZap" ${p.aceita_whatsapp ? 'checked' : ''}><span>Aceito receber mensagens da igreja pelo WhatsApp</span></label>
+      <p class="mut" style="font-size:13px">${p.lgpd_aceite_em ? 'Termos aceitos em ' + new Date(p.lgpd_aceite_em).toLocaleDateString('pt-BR') + ' · ' : ''}<a href="termos.html" target="_blank" rel="noopener">Termos e privacidade</a></p>
+      <p class="erro" id="dErro"></p><button class="btn pri" id="dSalvar">Salvar meus dados</button> <span class="okmsg" id="dOk"></span>`;
+    $('dSalvar').onclick = async () => {
+      $('dErro').textContent = ''; $('dOk').textContent = ''; const an = lerAniv(), ea = validaAniv(an); if (ea) return ($('dErro').textContent = ea);
+      const { error: e2 } = await sb.rpc('salvar_meu_perfil', { ...an, p_oculto: $('dOculto').checked, p_whatsapp: $('dZap').checked });
+      if (e2) return ($('dErro').textContent = e2.message); $('dOk').textContent = 'Salvo ✓';
     };
   }
 

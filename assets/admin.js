@@ -3,7 +3,7 @@
   const { sb, esc, telefoneLimpo, telefoneFormatado, diasDesde, quando, carregarConteudo } = BS;
   const app = document.getElementById('app');
   const $ = id => document.getElementById(id);
-  let C, eu, membros = [], modelos = [], filtro = { q: '', tipo: 'todos' }, souSuper = false, souAdmin = false, perms = new Set(), aba = 'membros';
+  let C, eu, membros = [], modelos = [], filtro = { q: '', tipo: 'todos', cel: '' }, souSuper = false, souAdmin = false, perms = new Set(), aba = new URLSearchParams(location.search).get('aba') || 'inicio';
   const BASE = location.href.replace(/admin\.html.*$/, '').replace(/[#?].*$/, '');
   const linkConvite = tok => BASE + 'index.html?convite=' + tok;
   // api.whatsapp.com/send (e não wa.me): o redirecionamento do wa.me estraga emojis no WhatsApp do computador
@@ -205,11 +205,21 @@
         <label>Cor da igreja</label><div class="cores-ig">${Object.entries(cores).map(([k, c]) => `<button type="button" class="cor-ig${I.cor === k ? ' on' : ''}" data-cor="${k}" style="--c:${c[1]}"><i></i>${esc(c[0])}</button>`).join('')}</div>
         <label for="igH">Nossa história</label><textarea id="igH" maxlength="6000" style="min-height:180px" placeholder="Como a igreja começou, a visão, os pastores…">${esc(I.historia || '')}</textarea>
       </div>
-      <div class="linha-acoes" style="margin-top:14px"><button class="btn pri" id="igSalvar">Salvar</button><span class="estado" id="igEst"></span></div>`;
+      <div class="linha-acoes" style="margin-top:14px"><button class="btn pri" id="igSalvar">Salvar</button><span class="estado" id="igEst"></span></div>
+      <h2 style="margin-top:28px">🔗 Quando o líder adiciona alguém que já é membro</h2>
+      <div class="card"><div class="perms">
+        <label class="perm"><input type="radio" name="vmodo" value="confirmar" ${(I.vinculo_modo || 'confirmar') === 'confirmar' ? 'checked' : ''}><span><b>A pessoa confirma (recomendado)</b><small>Ela recebe um aviso no app e aceita ou recusa entrar na célula. Evita que alguém seja colocado numa célula sem saber.</small></span></label>
+        <label class="perm"><input type="radio" name="vmodo" value="auto" ${I.vinculo_modo === 'auto' ? 'checked' : ''}><span><b>Automático</b><small>O líder adiciona e a pessoa já entra na célula dele.</small></span></label></div>
+        <p class="mut" style="font-size:13px;margin-bottom:0">Nos dois casos, tirar alguém de outra célula só acontece com a aprovação do administrador.</p></div>
+      <h2 style="margin-top:28px">💬 WhatsApp Business (API paga, opcional)</h2>
+      <div class="card" id="waBox"><p class="mut">Carregando…</p></div>`;
     const prev = $('igLogoPrev');
     if (igLogoBlob) prev.innerHTML = `<img src="${URL.createObjectURL(igLogoBlob)}" alt="">`;
     else if (I.logo) BS.urlArquivo(I.logo).then(u => { if (u && prev.isConnected) prev.innerHTML = `<img src="${esc(u)}" alt="">`; });
     const ler = () => { I.nome = $('igN').value; I.cidade = $('igC').value; I.historia = $('igH').value; };
+    box.querySelectorAll('[name=vmodo]').forEach(r => r.onchange = async () => { const { error } = await sb.rpc('definir_vinculo_modo', { p_modo: r.value });
+      if (error) return alert(/definir_vinculo_modo|function/i.test(error.message) ? 'Rode o arquivo supabase/19_lideranca.sql.' : error.message); I.vinculo_modo = igrejaModo = r.value; alertaRapido('Configuração salva ✓'); });
+    telaWhatsApp();
     box.querySelectorAll('[data-cor]').forEach(b => b.onclick = () => { ler(); I.cor = b.dataset.cor; telaIgreja(); });
     $('igLogoArq').onchange = async e => { const f = e.target.files[0]; if (!f) return; ler();
       try { igLogoBlob = await BS.redimensionar(f, 512, 'image/png'); telaIgreja(); } catch (err) { $('igEst').textContent = err.message; } };
@@ -218,8 +228,12 @@
       ler(); const est = $('igEst'); est.textContent = 'Salvando…'; $('igSalvar').disabled = true;
       try {
         let logo = I.logo || null;
-        if (igLogoBlob) logo = await BS.enviarImagem(`${eu.igreja_id}/logo.png`, igLogoBlob, 'image/png');
-        else if (I._tirarLogo) { await sb.storage.from('igrejas').remove([`${eu.igreja_id}/logo.png`]).catch(() => {}); BS.esquecerUrl(`${eu.igreja_id}/logo.png`); }
+        const pub = async blob => { const cam = `${eu.igreja_id}/logo.png`, { error: eP } = await sb.storage.from('igrejas-publico').upload(cam, blob, { upsert: true, contentType: 'image/png', cacheControl: '3600' });
+          if (!eP) await sb.rpc('salvar_logo_publico', { p_logo: cam }); };   // cópia pública: aparece no convite, antes do login
+        if (igLogoBlob) { logo = await BS.enviarImagem(`${eu.igreja_id}/logo.png`, igLogoBlob, 'image/png'); await pub(igLogoBlob); }
+        else if (I._tirarLogo) { await sb.storage.from('igrejas').remove([`${eu.igreja_id}/logo.png`]).catch(() => {}); BS.esquecerUrl(`${eu.igreja_id}/logo.png`);
+          await sb.storage.from('igrejas-publico').remove([`${eu.igreja_id}/logo.png`]).catch(() => {}); await sb.rpc('salvar_logo_publico', { p_logo: null }); }
+        else if (logo && !I.logo_publico) { const { data: b } = await sb.storage.from('igrejas').download(logo); if (b) await pub(b); }
         const { error } = await sb.rpc('salvar_minha_igreja', { p_nome: I.nome, p_cidade: I.cidade, p_cor: I.cor, p_historia: I.historia, p_logo: logo });
         if (error) throw new Error(error.message);
         igEdit = null; alertaRapido('Igreja salva ✓'); try { localStorage.removeItem('bs-igreja'); } catch (e) {} telaIgreja();
@@ -228,6 +242,33 @@
   }
 
   // ---------- 🏢 Igrejas (só o dono da plataforma) ----------
+  async function telaWhatsApp() {
+    const box = $('waBox'); if (!box) return;
+    const [{ data: cfg, error }, { data: fila }] = await Promise.all([sb.from('whatsapp_config').select('*').eq('igreja_id', eu.igreja_id).maybeSingle(),
+      sb.from('whatsapp_fila').select('status,criado_em,erro,tipo').order('criado_em', { ascending: false }).limit(10)]);
+    if (error) { box.innerHTML = '<p class="mut">Rode o arquivo supabase/19_lideranca.sql para liberar esta parte.</p>'; return; }
+    const c = cfg || { ativo: false, phone_number_id: '', waba_id: '', numero: '', modelo_aniversario: '', idioma: 'pt_BR', token_definido: false };
+    box.innerHTML = `<p class="mut" style="margin-top:0">Hoje os botões abrem o WhatsApp com a mensagem pronta (grátis). Com a API paga da Meta, o app envia sozinho, por exemplo os parabéns às 8h para quem aceitou receber mensagens.
+      A Meta cobra por mensagem enviada e cada modelo precisa ser aprovado por ela antes. Deixe desligado até ter tudo aprovado.</p>
+      <p>Situação: ${c.ativo ? '<span class="pill ok">ligado</span>' : '<span class="pill">desligado</span>'} · Token: ${c.token_definido ? '<span class="pill ok">guardado com segurança</span>' : '<span class="pill pend">não informado</span>'}</p>
+      <div class="grade"><div><label for="waNum">Número do WhatsApp da igreja</label><input id="waNum" maxlength="20" value="${esc(c.numero)}" placeholder="+55 21 99999-9999"></div>
+        <div><label for="waPh">ID do número (Phone number ID)</label><input id="waPh" inputmode="numeric" maxlength="30" value="${esc(c.phone_number_id)}"></div>
+        <div><label for="waWa">ID da conta (WhatsApp Business Account ID)</label><input id="waWa" inputmode="numeric" maxlength="30" value="${esc(c.waba_id)}"></div></div>
+      <div class="grade"><div><label for="waMod">Nome do modelo aprovado de aniversário</label><input id="waMod" maxlength="512" value="${esc(c.modelo_aniversario)}" placeholder="ex.: parabens_igreja"></div>
+        <div><label for="waId">Idioma do modelo</label><input id="waId" maxlength="5" value="${esc(c.idioma)}"></div></div>
+      <label for="waTk">Token de acesso permanente ${c.token_definido ? '(deixe em branco para manter o atual)' : ''}</label><input id="waTk" type="password" autocomplete="off" placeholder="${c.token_definido ? '•••••••• guardado' : 'cole aqui o token do usuário do sistema'}">
+      <p class="mut" style="font-size:13px">O token fica guardado só no servidor: depois de salvo, ninguém consegue vê-lo pelo app, nem o administrador.</p>
+      <label class="perm" style="margin-top:8px"><input type="checkbox" id="waAt" ${c.ativo ? 'checked' : ''}><span><b>Ligar envio automático</b><small>Só funciona com o ID do número, o token e o nome do modelo preenchidos.</small></span></label>
+      <p class="erro" id="waErro"></p><div class="linha-acoes"><button class="btn pri" id="waSalvar">Salvar WhatsApp</button>${c.token_definido ? '<button class="btn" id="waTirar">Apagar token</button>' : ''}</div>
+      ${(fila || []).length ? `<p style="margin-top:14px"><b>Últimos envios</b></p><div class="lista">${fila.map(f => `<div class="item" style="cursor:default"><span style="flex:1">${esc(f.tipo)} · ${quando(f.criado_em)}${f.erro ? `<br><span class="mut">${esc(f.erro)}</span>` : ''}</span><span class="pill ${f.status === 'enviado' ? 'ok' : f.status === 'falhou' ? 'parado' : 'pend'}">${esc(f.status)}</span></div>`).join('')}</div>` : ''}`;
+    $('waSalvar').onclick = async () => {
+      const { error: e } = await sb.rpc('whatsapp_salvar', { p_ativo: $('waAt').checked, p_phone_id: $('waPh').value.replace(/\D/g, ''), p_waba: $('waWa').value.replace(/\D/g, ''),
+        p_numero: $('waNum').value.trim(), p_modelo: $('waMod').value.trim().toLowerCase(), p_idioma: $('waId').value.trim() || 'pt_BR', p_token: $('waTk').value.trim() || null });
+      if (e) return ($('waErro').textContent = e.message); alertaRapido('WhatsApp salvo ✓'); telaWhatsApp();
+    };
+    if ($('waTirar')) $('waTirar').onclick = async () => { if (!confirm('Apagar o token? O envio automático será desligado.')) return; const { error: e } = await sb.rpc('whatsapp_apagar_token'); if (e) return alert(e.message); telaWhatsApp(); };
+  }
+
   async function telaIgrejas(novo) {
     const box = $('igrejasAdm');
     const { data, error } = await sb.rpc('super_igrejas');
@@ -361,7 +402,7 @@
   async function telaCelulas() {
     const box = $('celulasAdm');
     const [cR, pR, eR] = await Promise.all([sb.from('celulas').select('*').order('nome'), sb.rpc('membros_para_celula'), sb.from('celula_encontros').select('celula_id,data,presentes,visitantes').gte('data', new Date(Date.now() - 70 * 864e5).toISOString().slice(0, 10)).order('data', { ascending: false })]);
-    if (cR.error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(cR.error.message)}. Rode o arquivo supabase/17_celulas.sql.</p>`; return; }
+    if (cR.error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(cR.error.message)}. Rode o arquivo supabase/19_lideranca.sql no Supabase (ele também refaz as permissões das células).</p>`; return; }
     const todas = cR.data || [], pessoas = pR.data || [], encs = eR.data || [];
     const cels = pode('celulas') ? todas : todas.filter(c => c.lider_id === eu.id);
     const nomeDe = id => (pessoas.find(p => p.id === id) || {}).nome || '—';
@@ -391,9 +432,10 @@
         <section class="card" style="margin-top:12px"><h3 style="margin-top:0">💛 Radar de cuidado</h3>
           ${faltas.length ? `<p><b>Faltaram 2 das 3 últimas</b></p><div class="linha-acoes">${faltas.map(m => m.telefone ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(m.telefone, msgFal(m)))}">💬 ${esc(m.nome.split(' ')[0])}</a>` : `<span class="pill">${esc(m.nome)}</span>`).join('')}</div>` : '<p class="mut">Ninguém com faltas seguidas. 🙌</p>'}
           ${visit.length ? `<p style="margin-top:12px"><b>Visitantes recentes</b></p><div class="linha-acoes">${visit.map(v => v.telefone ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(String(v.telefone).replace(/\D/g, ''), msgVis(v)))}">💬 ${esc(v.nome)}</a>` : `<span class="pill">${esc(v.nome)}</span>`).join('')}</div>` : ''}</section>
-        <section class="card" style="margin-top:12px"><h3 style="margin-top:0">👥 Membros da célula</h3><input id="ceQ" placeholder="Filtrar por nome…" style="margin-bottom:8px">
-          <div class="perms" id="ceMem">${pessoas.map(p => { const outra = p.celula_id && p.celula_id !== c.id; const nomeOutra = outra ? (todas.find(x => x.id === p.celula_id) || {}).nome : '';
-            return `<label class="perm" data-nome="${esc(BS.norm(p.nome))}"><input type="checkbox" data-mem="${p.id}" ${p.celula_id === c.id ? 'checked' : ''} ${outra && !pode('celulas') ? 'disabled' : ''}><span><b>${esc(p.nome)}</b>${outra ? `<small>está na ${esc(nomeOutra || 'outra célula')}</small>` : ''}</span></label>`; }).join('')}</div></section>
+        <section class="card" style="margin-top:12px"><div class="linha-acoes" style="justify-content:space-between"><h3 style="margin:0">👥 Membros da célula (${r.mem.length})</h3><button class="btn pri peq" id="ceAdd">+ Adicionar membro</button></div>
+          ${r.mem.length ? `<div class="lista" style="margin-top:10px">${r.mem.map(m => { const u4 = r.es.slice(0, 4), pct = u4.length ? Math.round(u4.filter(e => e.presentes.includes(m.id)).length * 100 / u4.length) : null, ult = r.es.find(e => e.presentes.includes(m.id));
+            return `<div class="item" style="cursor:default"><span class="mini-foto" ${m.foto ? `data-foto="${esc(m.foto)}"` : ''}></span><span style="flex:1"><b>${esc(m.nome)}</b>${m.id === c.lider_id ? ' <span class="tag">líder</span>' : ''}${m.ativado ? '' : ' <span class="pill pend">convite pendente</span>'}<br><span class="mut">presença ${pct == null ? '—' : pct + '%'} · ${ult ? 'última vez ' + quando(ult.data + 'T12:00') : 'ainda sem presença'}</span></span>
+              ${m.telefone && m.id !== eu.id ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(m.telefone, `Oi, ${m.nome.split(' ')[0]}! `))}">WhatsApp</a>` : ''}${m.id !== c.lider_id ? `<button class="btn peq" data-tirar="${m.id}">Retirar</button>` : ''}</div>`; }).join('')}</div>` : '<p class="mut">Ninguém nesta célula ainda. Toque em "+ Adicionar membro".</p>'}</section>
         <section class="card" style="margin-top:12px"><h3 style="margin-top:0">📋 Encontros</h3><p class="mut" style="font-size:13px">O líder registra a presença pelo app, no "Modo condução", em 1 minuto.</p>
           ${r.es.length ? `<div class="lista">${r.es.map(e => `<div class="item" style="cursor:default"><span class="dot">${new Date(e.data + 'T12:00').getDate()}</span><span style="flex:1"><b>${new Date(e.data + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' })}</b><br><span class="mut">${e.presentes.length} presentes${(e.visitantes || []).length ? ' · ' + e.visitantes.length + ' visitante(s): ' + e.visitantes.map(v => esc(v.nome)).join(', ') : ''}</span></span></div>`).join('')}</div>` : '<p class="mut">Nenhum encontro registrado ainda.</p>'}</section>
         ${formCel(c)}`;
@@ -406,10 +448,12 @@
     box.querySelectorAll('[data-cel]').forEach(b => b.onclick = () => { celSel = b.dataset.cel; telaCelulas(); window.scrollTo(0, 0); });
     if ($('ceVolta')) $('ceVolta').onclick = () => { celSel = null; telaCelulas(); };
     if ($('ceCanc')) $('ceCanc').onclick = () => { celSel = null; telaCelulas(); };
-    if ($('ceQ')) $('ceQ').oninput = () => { const q = BS.norm($('ceQ').value); $('ceMem').querySelectorAll('[data-nome]').forEach(l => { l.hidden = !!q && !l.dataset.nome.includes(q); }); };
-    box.querySelectorAll('[data-mem]').forEach(ch => ch.onchange = async () => {
-      const { error } = await sb.rpc('celula_definir_membro', { p_membro: ch.dataset.mem, p_celula: ch.checked ? c.id : null });
-      if (error) { alert(error.message); ch.checked = !ch.checked; return; } alertaRapido(ch.checked ? 'Adicionado à célula ✓' : 'Retirado da célula ✓');
+    if ($('ceAdd')) $('ceAdd').onclick = () => adicionarMembro({ celula: c.id, depois: telaCelulas });
+    box.querySelectorAll('[data-foto]').forEach(el => BS.urlArquivo(el.dataset.foto).then(u => { if (u) el.style.backgroundImage = `url("${u}")`; }));
+    box.querySelectorAll('[data-tirar]').forEach(b => b.onclick = async () => {
+      if (!confirm('Retirar esta pessoa da célula? O cadastro continua na igreja.')) return;
+      const { error } = await sb.rpc('celula_definir_membro', { p_membro: b.dataset.tirar, p_celula: null });
+      if (error) return alert(error.message); alertaRapido('Retirado da célula ✓'); telaCelulas();
     });
     $('fCel') && ($('fCel').onsubmit = async ev => {
       ev.preventDefault();
@@ -424,51 +468,101 @@
   }
 
   // ---------- 🤝 Discipulado 1 a 1 ----------
-  let discAberto = null, discForm = null;
+  let discAberto = null, discForm = null, encEdit = null;
+  const hojeISO = () => { const h = new Date(); return h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0') + '-' + String(h.getDate()).padStart(2, '0'); };
   const opcoesEstudo = sel => (C.trilhas || []).map(t => `<optgroup label="${esc(t.titulo)}">${t.paginas.map(sl => `<option value="${esc(sl)}" ${sel === sl ? 'selected' : ''}>${esc(C.paginas[sl].titulo)}</option>`).join('')}</optgroup>`).join('');
+  const FREQ = { semanal: 'toda semana', quinzenal: 'a cada 15 dias', mensal: '1 vez por mês' };
+  const dataBR = d => new Date(d + 'T12:00').toLocaleDateString('pt-BR');
+  const agendaTxt = d => (d.horarios || []).length ? (d.horarios || []).map(h => DIAS[h.d] + ' ' + h.h).join(' e ') + ' · ' + FREQ[d.frequencia || 'semanal'] + (d.modo === 'online' ? ' · online' : d.local ? ' · ' + d.local : '') : 'sem horário combinado';
+  function formDiscAgenda(d) {
+    const hs = (d && d.horarios && d.horarios.length) ? d.horarios : [{ d: 2, h: '20:00' }];
+    return `<label>Dias e horários dos encontros</label><div id="dgHs">${hs.map(h => linhaHorario(h)).join('')}</div>
+      <button type="button" class="btn peq" id="dgMais" style="margin:6px 0">+ outro dia/horário</button>
+      <div class="grade"><div><label for="dgF">Frequência</label><select id="dgF">${Object.entries(FREQ).map(([k, t]) => `<option value="${k}" ${(d ? d.frequencia : 'semanal') === k ? 'selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></div>
+        <div><label for="dgM">Onde</label><select id="dgM"><option value="presencial">Presencial</option><option value="online" ${d && d.modo === 'online' ? 'selected' : ''}>Online</option></select></div>
+        <div><label for="dgLm">Aviso no celular</label><select id="dgLm"><option value="">Sem aviso</option>${Object.entries(LEMB).map(([k, t]) => `<option value="${k}" ${String(d ? d.lembrete_min : 60) === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
+      <label for="dgL">Local ou link (opcional)</label><input id="dgL" maxlength="200" value="${esc(d ? d.local || '' : '')}" placeholder="Ex.: Igreja, sala 2 · ou o link da chamada">`;
+  }
+  const linhaHorario = h => `<div class="linha-acoes dg-h" style="margin-bottom:6px"><select class="dg-d" style="width:auto">${DIAS.map((t, i) => `<option value="${i}" ${h.d === i ? 'selected' : ''}>${t}</option>`).join('')}</select><input class="dg-hr" type="time" value="${esc(h.h)}" style="width:auto"><button type="button" class="btn peq dg-x" aria-label="Tirar horário">✕</button></div>`;
+  function ligarAgenda() {
+    const lig = () => document.querySelectorAll('.dg-x').forEach(b => b.onclick = () => { if (document.querySelectorAll('.dg-h').length > 1) b.closest('.dg-h').remove(); });
+    $('dgMais').onclick = () => { $('dgHs').insertAdjacentHTML('beforeend', linhaHorario({ d: 6, h: '09:00' })); lig(); }; lig();
+  }
+  const lerAgenda = () => ({ horarios: [...document.querySelectorAll('.dg-h')].map(l => ({ d: +l.querySelector('.dg-d').value, h: l.querySelector('.dg-hr').value })).filter(h => /^\d\d:\d\d$/.test(h.h)),
+    frequencia: $('dgF').value, modo: $('dgM').value, local: $('dgL').value.trim(), lembrete_min: +$('dgLm').value || null });
+
   async function telaDiscipulado() {
     const box = $('discAdm');
     const [dR, nR] = await Promise.all([sb.rpc('painel_discipulados'), pode('discipulado') ? sb.rpc('membros_nomes') : Promise.resolve({ data: null })]);
-    if (dR.error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(dR.error.message)}. Rode o arquivo supabase/18_discipulado.sql.</p>`; return; }
+    if (dR.error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(dR.error.message)}. Rode o arquivo supabase/19_lideranca.sql.</p>`; return; }
     const lista = dR.data || [], nomes = nR.data || membros.map(m => ({ id: m.membro_id, nome: m.nome, papel: m.papel }));
     const ST = { ativo: '<span class="pill ok">ativo</span>', pausado: '<span class="pill pend">pausado</span>', concluido: '<span class="pill">concluído</span>' };
-    let det = '';
-    if (discAberto) {
-      const d = lista.find(x => x.id === discAberto);
-      if (d) {
-        const [eR, ntR] = await Promise.all([sb.from('discipulado_encontros').select('*').eq('discipulado_id', d.id).order('data', { ascending: false }), sb.from('discipulado_notas').select('encontro_id,texto')]);
-        const notas = new Map((ntR.data || []).map(n => [n.encontro_id, n.texto])), meu = d.discipulador_id === eu.id;
-        det = `<section class="card" style="margin:12px 0;border-color:var(--az)"><div class="linha-acoes" style="justify-content:space-between"><h3 style="margin:0">${esc(d.discipulo)}</h3><button class="btn peq" id="dcFecha">Fechar</button></div>
-          <p class="mut">Discipulador: ${esc(d.discipulador)} · desde ${new Date(d.inicio + 'T12:00').toLocaleDateString('pt-BR')}${d.estudo && C.paginas[d.estudo] ? ' · estudando: ' + esc(C.paginas[d.estudo].titulo) : ''}</p>
-          ${meu ? `<form id="fDcEnc" class="card" style="background:var(--bg)"><b>Registrar encontro</b><div class="grade"><div><label for="deD">Data</label><input id="deD" type="date" value="${new Date().toISOString().slice(0, 10)}"></div><div><label for="deT">Tema</label><input id="deT" maxlength="160" placeholder="Ex.: Oração, Mateus 6"></div></div>
-            <label for="deC">Combinado (o discípulo vê no app)</label><textarea id="deC" maxlength="2000" style="min-height:60px" placeholder="Ex.: Ler Mateus 6 e orar 10 minutos por dia"></textarea>
-            <label for="deN">🔒 Anotação privada (só você vê)</label><textarea id="deN" maxlength="4000" style="min-height:60px"></textarea><button class="btn pri" style="margin-top:8px">Salvar encontro</button></form>` : ''}
-          ${(eR.data || []).map(e => `<div class="item" style="cursor:default;align-items:flex-start"><span class="dot">${new Date(e.data + 'T12:00').getDate()}</span><span style="flex:1"><b>${new Date(e.data + 'T12:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })}${e.tema ? ' · ' + esc(e.tema) : ''}</b>${e.combinado ? `<br>✅ ${esc(e.combinado)}` : ''}${notas.get(e.id) ? `<br><span class="mut">🔒 ${esc(notas.get(e.id))}</span>` : ''}</span>${meu ? `<button class="btn peq" data-dele="${e.id}">✕</button>` : ''}</div>`).join('') || '<p class="mut">Nenhum encontro registrado.</p>'}</section>`;
-      }
+    let det = '', encs = [], notas = new Map();
+    const d = discAberto && lista.find(x => x.id === discAberto);
+    if (d) {
+      const [eR, ntR] = await Promise.all([sb.from('discipulado_encontros').select('*').eq('discipulado_id', d.id).order('data', { ascending: false }), sb.from('discipulado_notas').select('encontro_id,texto')]);
+      encs = eR.data || []; notas = new Map((ntR.data || []).map(n => [n.encontro_id, n.texto]));
+      const meu = d.discipulador_id === eu.id, posso = meu || pode('discipulado'), ed = encEdit && encs.find(e => e.id === encEdit);
+      const prog = d.total_encontros ? ` · encontro ${d.encontros} de ${d.total_encontros}` : '';
+      det = `<section class="card" style="margin:12px 0;border-color:var(--az)"><div class="linha-acoes" style="justify-content:space-between"><h3 style="margin:0">${esc(d.discipulo)}</h3><div class="linha-acoes">${posso ? '<button class="btn peq" id="dcEdit">✏️ Editar</button>' : ''}<button class="btn peq" id="dcFecha">Fechar</button></div></div>
+        <p class="mut">Discipulador: ${esc(d.discipulador)} · desde ${dataBR(d.inicio)}${d.ate ? ' · até ' + dataBR(d.ate) : ''}${prog}${d.estudo && C.paginas[d.estudo] ? ' · estudando: ' + esc(C.paginas[d.estudo].titulo) : ''}</p>
+        <p class="mut" style="margin-top:-6px">📅 ${esc(agendaTxt(d))}${d.lembrete_min && (d.horarios || []).length ? ' · aviso ' + esc(LEMB[d.lembrete_min] || '') : ''}</p>
+        ${meu ? `<form id="fDcEnc" class="card" style="background:var(--bg)"><b>${ed ? '✏️ Editar encontro' : 'Registrar encontro'}</b><div class="grade"><div><label for="deD">Data</label><input id="deD" type="date" value="${ed ? ed.data : hojeISO()}"></div><div><label for="deT">Tema</label><input id="deT" maxlength="160" placeholder="Ex.: Oração, Mateus 6" value="${esc(ed ? ed.tema : '')}"></div></div>
+          <label for="deC">Combinado (o discípulo vê no app)</label><textarea id="deC" maxlength="2000" style="min-height:60px" placeholder="Ex.: Ler Mateus 6 e orar 10 minutos por dia">${esc(ed ? ed.combinado : '')}</textarea>
+          <label for="deN">🔒 Anotação privada (só você vê)</label><textarea id="deN" maxlength="4000" style="min-height:60px">${esc(ed ? notas.get(ed.id) || '' : '')}</textarea>
+          <div class="linha-acoes" style="margin-top:8px"><button class="btn pri">${ed ? 'Salvar alterações' : 'Salvar encontro'}</button>${ed ? '<button type="button" class="btn" id="deCanc">Cancelar</button>' : ''}</div></form>` : ''}
+        ${encs.map((e, i) => `<div class="item" style="cursor:default;align-items:flex-start"><span class="dot">${encs.length - i}</span><span style="flex:1"><b>${new Date(e.data + 'T12:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })}${e.tema ? ' · ' + esc(e.tema) : ''}</b>${e.combinado ? `<br>✅ ${esc(e.combinado)}` : ''}${notas.get(e.id) ? `<br><span class="mut">🔒 ${esc(notas.get(e.id))}</span>` : ''}</span>${meu ? `<button class="btn peq" data-ede="${e.id}" aria-label="Editar encontro">✏️</button><button class="btn peq" data-dele="${e.id}" aria-label="Apagar encontro">✕</button>` : ''}</div>`).join('') || '<p class="mut">Nenhum encontro registrado.</p>'}</section>`;
     }
-    box.innerHTML = `<h1>Discipulado 1 a 1</h1><p class="mut">Cada discipulador acompanha seus discípulos. O discípulo vê no app o discipulador e os combinados. A anotação 🔒 privada só quem escreveu vê.</p>
+    box.innerHTML = `<h1>Discipulado 1 a 1</h1><p class="mut">Cada discipulador acompanha seus discípulos. O discípulo vê no app o discipulador, os horários e os combinados. A anotação 🔒 privada só quem escreveu vê.</p>
       ${det}
-      <div class="lista">${lista.map(d => `<div class="item" style="cursor:default"><span style="flex:1"><b>${esc(d.discipulo)}</b> ${ST[d.status]}<br><span class="mut">com ${esc(d.discipulador)} · ${d.encontros} encontro(s)${d.ultimo ? ' · último ' + quando(d.ultimo + 'T12:00') : ''}</span></span>
-        ${d.discipulo_tel ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(d.discipulo_tel, `Oi, ${d.discipulo.split(' ')[0]}! Vamos marcar nosso próximo encontro? 🙏 ${eu.nome.split(' ')[0]}`))}">💬</a>` : ''}
-        <button class="btn peq" data-abre="${d.id}">Abrir</button>${d.status !== 'ativo' ? `<button class="btn peq" data-st="${d.id}" data-v="ativo">Reativar</button>` : `<button class="btn peq" data-st="${d.id}" data-v="concluido">Concluir</button>`}${pode('discipulado') ? `<button class="btn peq" data-del="${d.id}">Excluir</button>` : ''}</div>`).join('') || '<p class="mut">Nenhum discipulado ainda.</p>'}</div>
+      <div class="lista">${lista.map(x => `<div class="item" style="cursor:default"><span style="flex:1"><b>${esc(x.discipulo)}</b> ${ST[x.status]}<br><span class="mut">com ${esc(x.discipulador)} · ${x.encontros}${x.total_encontros ? ' de ' + x.total_encontros : ''} encontro(s)${x.ultimo ? ' · último ' + quando(x.ultimo + 'T12:00') : ''}${x.ate ? ' · até ' + dataBR(x.ate) : ''}</span><br><span class="mut" style="font-size:13px">📅 ${esc(agendaTxt(x))}</span></span>
+        ${x.discipulo_tel ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(x.discipulo_tel, `Oi, ${x.discipulo.split(' ')[0]}! Vamos marcar nosso próximo encontro? 🙏 ${eu.nome.split(' ')[0]}`))}">WhatsApp</a>` : ''}
+        <button class="btn peq" data-abre="${x.id}">Abrir</button>${x.status !== 'ativo' ? `<button class="btn peq" data-st="${x.id}" data-v="ativo">Reativar</button>` : `<button class="btn peq" data-st="${x.id}" data-v="concluido">Concluir</button>`}${pode('discipulado') ? `<button class="btn peq" data-del="${x.id}">Excluir</button>` : ''}</div>`).join('') || '<p class="mut">Nenhum discipulado ainda.</p>'}</div>
       <form class="card" id="fDisc" style="margin-top:12px"><h3 style="margin-top:0">Novo discipulado</h3><div class="grade">
         ${pode('discipulado') ? `<div><label for="dcA">Discipulador</label><select id="dcA" required>${nomes.filter(n => n.papel !== 'membro').map(n => `<option value="${n.id}" ${n.id === eu.id ? 'selected' : ''}>${esc(n.nome)}</option>`).join('')}</select></div>` : ''}
         <div><label for="dcB">Discípulo</label><select id="dcB" required><option value="">— escolher —</option>${nomes.filter(n => n.id !== eu.id).map(n => `<option value="${n.id}">${esc(n.nome)}</option>`).join('')}</select></div>
         <div><label for="dcE">Estudo que vão seguir (opcional)</label><select id="dcE"><option value="">—</option>${opcoesEstudo('')}</select></div></div>
-        <p class="erro" id="dcErro"></p><button class="btn pri">Começar discipulado</button></form>`;
-    box.querySelectorAll('[data-abre]').forEach(b => b.onclick = () => { discAberto = b.dataset.abre; telaDiscipulado(); window.scrollTo(0, 0); });
-    if ($('dcFecha')) $('dcFecha').onclick = () => { discAberto = null; telaDiscipulado(); };
+        <p class="erro" id="dcErro"></p><button class="btn pri">Começar discipulado</button><p class="mut" style="font-size:13px;margin:8px 0 0">Depois de criar, toque em Abrir → ✏️ Editar para combinar os dias, os horários e até quando vai.</p></form>`;
+    box.querySelectorAll('[data-abre]').forEach(b => b.onclick = () => { discAberto = b.dataset.abre; encEdit = null; telaDiscipulado(); window.scrollTo(0, 0); });
+    if ($('dcFecha')) $('dcFecha').onclick = () => { discAberto = null; encEdit = null; telaDiscipulado(); };
+    if ($('dcEdit')) $('dcEdit').onclick = () => editarDiscipulado(d, nomes);
+    if ($('deCanc')) $('deCanc').onclick = () => { encEdit = null; telaDiscipulado(); };
+    box.querySelectorAll('[data-ede]').forEach(b => b.onclick = () => { encEdit = b.dataset.ede; telaDiscipulado(); });
     box.querySelectorAll('[data-st]').forEach(b => b.onclick = async () => { const { error } = await sb.from('discipulados').update({ status: b.dataset.v }).eq('id', b.dataset.st); if (error) return alert(error.message); telaDiscipulado(); });
     box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('Excluir este discipulado e todos os encontros?')) return; const { error } = await sb.from('discipulados').delete().eq('id', b.dataset.del); if (error) return alert(error.message); discAberto = null; telaDiscipulado(); });
-    box.querySelectorAll('[data-dele]').forEach(b => b.onclick = async () => { if (!confirm('Apagar este encontro?')) return; await sb.from('discipulado_encontros').delete().eq('id', b.dataset.dele); telaDiscipulado(); });
+    box.querySelectorAll('[data-dele]').forEach(b => b.onclick = async () => { if (!confirm('Apagar este encontro?')) return; await sb.from('discipulado_encontros').delete().eq('id', b.dataset.dele); encEdit = null; telaDiscipulado(); });
     $('fDisc').onsubmit = async e => { e.preventDefault();
-      const { error } = await sb.from('discipulados').insert({ igreja_id: eu.igreja_id, discipulador_id: $('dcA') ? $('dcA').value : eu.id, discipulo_id: $('dcB').value, estudo: $('dcE').value || null });
-      if (error) { $('dcErro').textContent = /um_ativo|duplicate/.test(error.message) ? 'Esta pessoa já tem um discipulado ativo.' : error.message; return; } alertaRapido('Discipulado criado ✓'); telaDiscipulado(); };
+      const { data: novo, error } = await sb.from('discipulados').insert({ igreja_id: eu.igreja_id, discipulador_id: $('dcA') ? $('dcA').value : eu.id, discipulo_id: $('dcB').value, estudo: $('dcE').value || null }).select('id').single();
+      if (error) { $('dcErro').textContent = /um_ativo|duplicate/.test(error.message) ? 'Esta pessoa já tem um discipulado ativo.' : error.message; return; }
+      alertaRapido('Discipulado criado ✓'); discAberto = novo.id; await telaDiscipulado(); const n = (await sb.rpc('painel_discipulados')).data || []; editarDiscipulado(n.find(x => x.id === novo.id), nomes); };
     if ($('fDcEnc')) $('fDcEnc').onsubmit = async e => { e.preventDefault();
-      const { data: enc, error } = await sb.from('discipulado_encontros').insert({ discipulado_id: discAberto, igreja_id: eu.igreja_id, data: $('deD').value, tema: $('deT').value.trim(), combinado: $('deC').value.trim() }).select('id').single();
-      if (error) return alert(error.message);
-      const nota = $('deN').value.trim(); if (nota) { const { data: { session } } = await sb.auth.getSession(); await sb.from('discipulado_notas').insert({ encontro_id: enc.id, autor_user: session.user.id, texto: nota }); }
-      alertaRapido('Encontro salvo ✓'); telaDiscipulado(); };
+      const dados = { data: $('deD').value, tema: $('deT').value.trim(), combinado: $('deC').value.trim() }, nota = $('deN').value.trim();
+      let id = encEdit;
+      if (id) { const { error } = await sb.from('discipulado_encontros').update(dados).eq('id', id); if (error) return alert(error.message); }
+      else { const { data: enc, error } = await sb.from('discipulado_encontros').insert({ ...dados, discipulado_id: discAberto, igreja_id: eu.igreja_id }).select('id').single(); if (error) return alert(error.message); id = enc.id; }
+      const tinha = notas.has(id);
+      if (nota) { const { data: { session } } = await sb.auth.getSession(); await sb.from('discipulado_notas').upsert({ encontro_id: id, autor_user: session.user.id, texto: nota }, { onConflict: 'encontro_id' }); }
+      else if (tinha) await sb.from('discipulado_notas').delete().eq('encontro_id', id);
+      alertaRapido(encEdit ? 'Encontro atualizado ✓' : 'Encontro salvo ✓'); encEdit = null; telaDiscipulado(); };
+  }
+  function editarDiscipulado(d, nomes) {
+    if (!d) return;
+    abrirModal(`<h2 style="margin-top:0">✏️ Discipulado de ${esc(d.discipulo)}</h2>
+      ${pode('discipulado') ? `<label for="dgA">Discipulador</label><select id="dgA">${nomes.filter(n => n.papel !== 'membro' && n.id !== d.discipulo_id).map(n => `<option value="${n.id}" ${n.id === d.discipulador_id ? 'selected' : ''}>${esc(n.nome)}</option>`).join('')}</select>` : ''}
+      <label for="dgE">Estudo que estão seguindo</label><select id="dgE"><option value="">—</option>${opcoesEstudo(d.estudo || '')}</select>
+      <div class="grade"><div><label for="dgI">Começou em</label><input id="dgI" type="date" value="${d.inicio}"></div><div><label for="dgAte">Vai até (opcional)</label><input id="dgAte" type="date" value="${d.ate || ''}"></div>
+        <div><label for="dgT">Nº de encontros (opcional)</label><input id="dgT" type="number" min="1" max="200" value="${d.total_encontros || ''}" placeholder="Ex.: 12"></div></div>
+      ${formDiscAgenda(d)}
+      <p class="erro" id="dgErro"></p><div class="linha-acoes"><button class="btn pri" id="dgSalvar">Salvar</button><button class="btn" data-fechar>Cancelar</button></div>`);
+    ligarAgenda();
+    $('dgSalvar').onclick = async () => {
+      const upd = { estudo: $('dgE').value || null, inicio: $('dgI').value, ate: $('dgAte').value || null, total_encontros: +$('dgT').value || null, ...lerAgenda() };
+      if ($('dgA')) upd.discipulador_id = $('dgA').value;
+      if (upd.ate && upd.ate < upd.inicio) return ($('dgErro').textContent = 'A data final precisa ser depois do início.');
+      const { error } = await sb.from('discipulados').update(upd).eq('id', d.id);
+      if (error) return ($('dgErro').textContent = error.message);
+      fecharModal(); alertaRapido('Discipulado atualizado ✓'); telaDiscipulado();
+    };
   }
 
   // ---------- 🌱 Integração: primeiros passos de quem chega ----------
@@ -486,7 +580,7 @@
       <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:8px 0"><input type="checkbox" id="igTodos" ${integTodos ? 'checked' : ''} style="width:20px;height:20px"> Mostrar também quem já completou</label>
       <div class="lista">${vis.map(p => { const ok = p.et.filter(e => e.feito).length; return `<div class="item" style="cursor:default;align-items:flex-start;flex-wrap:wrap"><span style="flex:1;min-width:200px"><b>${esc(p.nome)}</b> <span class="mut">${ok} de ${p.et.length}</span><div class="barra" style="margin:6px 0"><i style="width:${ok / p.et.length * 100}%"></i></div>
         <span class="etapas">${p.et.map(e => `<button type="button" class="etapa${e.feito ? ' on' : ''}" ${e.tipo === 'manual' ? `data-et="${e.etapa_id}" data-m="${p.id}" data-f="${e.feito ? 1 : 0}"` : 'disabled'} title="${esc(TIPO[e.tipo])}">${e.feito ? '✓' : '○'} ${esc(e.titulo)}</button>`).join('')}</span></span>
-        ${p.tel ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(p.tel, `Oi, ${p.nome.split(' ')[0]}! Que alegria ter você na ${nomeIgreja}. Posso te ajudar com os próximos passos? 🙏 ${eu.nome.split(' ')[0]}`))}">💬</a>` : ''}</div>`; }).join('') || '<p class="mut">Todos completaram a integração. 🙌</p>'}</div>`}
+        ${p.tel ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(p.tel, `Oi, ${p.nome.split(' ')[0]}! Que alegria ter você na ${nomeIgreja}. Posso te ajudar com os próximos passos? 🙏 ${eu.nome.split(' ')[0]}`))}">WhatsApp</a>` : ''}</div>`; }).join('') || '<p class="mut">Todos completaram a integração. 🙌</p>'}</div>`}
       ${pode('discipulado') && etapas.length ? `<details class="card" style="margin-top:14px"><summary><b>⚙️ Etapas da integração</b></summary>
         ${etapas.map(e => `<div class="item" style="cursor:default"><span class="dot">${e.ordem}</span><span style="flex:1"><b>${esc(e.titulo)}</b>${e.ativo ? '' : ' <span class="pill">desligada</span>'}<br><span class="mut">${esc(TIPO[e.tipo])}${e.descricao ? ' · ' + esc(e.descricao) : ''}</span></span><button class="btn peq" data-on="${e.id}" data-v="${e.ativo ? 0 : 1}">${e.ativo ? 'Desligar' : 'Ligar'}</button><button class="btn peq" data-x="${e.id}">Excluir</button></div>`).join('')}
         <form id="fEt" class="grade" style="margin-top:10px"><input id="etT" maxlength="100" placeholder="Nova etapa, ex.: Curso de membros" required><input id="etD" maxlength="400" placeholder="Explicação (opcional)"><button class="btn">Adicionar</button></form></details>` : ''}`;
@@ -507,7 +601,8 @@
     let { data: m, error: eM } = await sb.from('membros').select('id,igreja_id,nome,papel,permissoes').eq('user_id', session.user.id).maybeSingle();
     if (eM) ({ data: m } = await sb.from('membros').select('id,igreja_id,nome,papel').eq('user_id', session.user.id).maybeSingle());
     souAdmin = !!m && m.papel === 'admin'; perms = new Set(m && m.papel === 'lider' ? m.permissoes || [] : []);
-    if (m) { const { data: ig } = await sb.from('igrejas').select('nome,cor').eq('id', m.igreja_id).maybeSingle(); if (ig) { nomeIgreja = ig.nome; if (ig.cor) BS.aplicarCorIgreja(ig.cor); } }
+    if (m) { const { data: ig } = await sb.from('igrejas').select('*').eq('id', m.igreja_id).maybeSingle(); if (ig) { nomeIgreja = ig.nome; if (ig.cor) BS.aplicarCorIgreja(ig.cor); if (ig.vinculo_modo) igrejaModo = ig.vinculo_modo; }
+    if (m && m.papel !== 'admin') { document.title = 'Área do líder · Bíblia Sagrada'; const sub = document.querySelector('.marca-sub'); if (sub) sub.textContent = 'Área do líder'; } }
     if (m && m.papel === 'lider') {
       eu = m;
       try { C = await carregarConteudo(); } catch (e) { C = { paginas: {}, plano: { semanas: [] } }; }
@@ -540,17 +635,18 @@
   function abas() {
     const bt = (k, t) => `<button class="btn ${aba === k ? 'pri' : ''}" data-aba="${k}">${t}</button>`;
     return `<div class="linha-acoes" style="margin-bottom:8px">
-      ${bt('membros', souAdmin || perms.has('membros') ? '👥 Membros' : '👥 Meus liderados')}${bt('recados', '📣 Recados')}${bt('celulas', '🏠 Células')}${bt('discipulado', '🤝 Discipulado')}${bt('integracao', '🌱 Integração')}
+      ${bt('inicio', '🏠 Início')}${bt('membros', souAdmin || perms.has('membros') ? '👥 Membros' : '👥 Meus liderados')}${bt('recados', '📣 Recados')}${bt('celulas', '🏠 Células')}${bt('discipulado', '🤝 Discipulado')}${bt('integracao', '🌱 Integração')}
       ${pode('agenda') ? bt('agenda', '📅 Agenda') : ''}${pode('oracao') ? bt('oracao', '🙏 Oração') : ''}${pode('testemunhos') ? bt('testemunhos', '✨ Testemunhos') : ''}
       ${souAdmin ? bt('igreja', '⛪ Igreja') + bt('planos', '📖 Planos') : ''}
       ${souSuper ? bt('igrejas', '🏢 Igrejas') + bt('planosApp', '📱 Planos do app') + bt('conteudo', '📚 Conteúdo') : ''}</div>`;
   }
   function ligarAbas() {
-    app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; render(); });
+    app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; history.replaceState(null, '', 'admin.html' + (aba === 'inicio' ? '' : '?aba=' + aba)); render(); });
   }
 
   function render() {
     const tela = (id, fn) => { app.innerHTML = abas() + `<div id="${id}"></div>`; ligarAbas(); fn(); };
+    if (aba === 'inicio') return tela('inicioAdm', telaInicio);
     if (!souAdmin && !['membros', 'recados', 'celulas', 'discipulado', 'integracao', 'agenda', 'oracao', 'testemunhos'].includes(aba)) aba = 'membros';
     if (aba === 'discipulado') return tela('discAdm', telaDiscipulado);
     if (aba === 'integracao') return tela('integAdm', telaIntegracao);
@@ -582,17 +678,13 @@
       </div>
 
       ${incentivo()}
-      <section class="card"><h2 style="margin-top:0">➕ Cadastrar ${souAdmin || perms.has('membros') ? 'membro' : 'liderado'}</h2>
-        <form id="fNovo" class="grade" style="align-items:end">
-          <div><label for="nNome">Nome</label><input id="nNome" required maxlength="120"></div>
-          <div><label for="nTel">Telefone (WhatsApp) com DDD</label><input id="nTel" inputmode="tel" placeholder="(21) 99999-9999" required></div>
-          <div><button class="btn pri" style="width:100%">Cadastrar</button></div>
-        </form><p class="erro" id="nErro"></p><div id="nOk"></div>
-      </section>
+      <section class="card"><div class="linha-acoes" style="justify-content:space-between"><div><h2 style="margin:0">➕ Adicionar ${souAdmin || perms.has('membros') ? 'membro' : 'liderado'}</h2>
+        <p class="mut" style="margin:4px 0 0">Comece pelo WhatsApp: o sistema confere se a pessoa já tem cadastro, para não duplicar.</p></div><button class="btn pri" id="btAdd">+ Adicionar</button></div></section>
 
       <h2>👥 Membros</h2>
       <div class="grade" style="margin-bottom:10px">
         <input id="fq" type="search" placeholder="Buscar por nome ou telefone" value="${esc(filtro.q)}">
+        ${(() => { const cs = [...new Map(membros.filter(r => r.celula_id).map(r => [r.celula_id, r.celula_nome])).entries()].sort((a, b) => String(a[1]).localeCompare(b[1])); return cs.length ? `<select id="fc"><option value="">Todas as células</option><option value="-" ${filtro.cel === '-' ? 'selected' : ''}>Sem célula</option>${cs.map(([id, n]) => `<option value="${id}" ${filtro.cel === id ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''; })()}
         <select id="ft">
           ${[['todos', 'Todos'], ['ativos', 'Ativos'], ['pendentes', 'Aguardando 1º acesso'], ['parados', 'Parados há 7+ dias']].map(([v, t]) => `<option value="${v}" ${filtro.tipo === v ? 'selected' : ''}>${t}</option>`).join('')}
         </select>
@@ -602,12 +694,14 @@
       ${souAdmin ? `<h2>💬 Mensagens prontas</h2>
       <p class="mut">Use <b>{nome}</b>, <b>{link}</b>, <b>{igreja}</b>, <b>{lider}</b> e <b>{semana}</b> no texto: eles são trocados automaticamente para cada pessoa.</p>
       <div id="modelos"></div>
-      <div class="linha-acoes"><button class="btn" id="btNovoModelo">+ Nova mensagem</button><button class="btn" id="btPadrao">↺ Usar mensagens padrão</button></div>` : ''}`;
+      <div class="linha-acoes"><button class="btn" id="btNovoModelo">+ Nova mensagem</button><button class="btn" id="btPadrao">↺ Usar mensagens padrão</button><button class="btn" id="btPadraoAniv">🎂 Usar mensagens de aniversário padrão</button></div>
+      <p class="mut" style="font-size:13px">Nas mensagens de aniversário use <b>{irmao}</b> (vira "irmão" ou "irmã" conforme o cadastro).</p>` : ''}`;
     ligarAbas();
-    $('fNovo').onsubmit = cadastrar;
+    $('btAdd').onclick = () => adicionarMembro({ depois: async () => { await carregarMembros(); render(); } });
+    if ($('fc')) $('fc').onchange = e => { filtro.cel = e.target.value; tabela(); };
     $('fq').oninput = e => { filtro.q = e.target.value; tabela(); };
     $('ft').onchange = e => { filtro.tipo = e.target.value; tabela(); };
-    if ($('btNovoModelo')) { $('btNovoModelo').onclick = () => editarModelo(null); $('btPadrao').onclick = restaurarModelos; listaModelos(); }
+    if ($('btNovoModelo')) { $('btNovoModelo').onclick = () => editarModelo(null); $('btPadrao').onclick = restaurarModelos; $('btPadraoAniv').onclick = restaurarAniv; listaModelos(); }
     tabela();
   }
 
@@ -618,6 +712,7 @@
       if (filtro.tipo === 'ativos' && !r.ativado) return false;
       if (filtro.tipo === 'pendentes' && r.ativado) return false;
       if (filtro.tipo === 'parados' && !parado(r)) return false;
+      if (filtro.cel && (filtro.cel === '-' ? r.celula_id : r.celula_id !== filtro.cel)) return false;
       return !qt || r.nome.toLowerCase().includes(qt) || (q && r.telefone.includes(q));
     });
     if (!rows.length) { $('tabela').innerHTML = '<p class="mut">Nenhum membro encontrado.</p>'; return; }
@@ -626,7 +721,7 @@
         const sit = !r.ativado ? '<span class="pill pend">Aguardando 1º acesso</span>' : parado(r) ? '<span class="pill parado">Parado</span>' : '<span class="pill ok">Ativo</span>';
         const pp = totPag() ? Math.round(r.topicos_lidos * 100 / totPag()) : 0;
         return `<tr>
-          <td data-l="Nome">${r.foto ? `<span class="mini-foto" data-foto="${esc(r.foto)}"></span>` : ''}<b>${esc(r.nome)}</b>${r.papel !== 'membro' ? ` <span class="tag">${esc(r.papel)}</span>` : ''}${r.lider_nome && (souAdmin || perms.has('membros')) ? `<br><span class="mut" style="font-size:12px">líder: ${esc(r.lider_nome)}</span>` : ''}${r.papel === 'lider' && (r.permissoes || []).length ? `<br><span class="mut" style="font-size:12px">pode: ${(r.permissoes || []).map(nomeModulo).map(esc).join(', ')}</span>` : ''}<br><span class="mut">${esc(telefoneFormatado(r.telefone))}</span></td>
+          <td data-l="Nome">${r.foto ? `<span class="mini-foto" data-foto="${esc(r.foto)}"></span>` : ''}<b>${esc(r.nome)}</b>${r.papel !== 'membro' ? ` <span class="tag">${esc(r.papel)}</span>` : ''}${r.celula_nome || (r.lider_nome && (souAdmin || perms.has('membros'))) ? `<br><span class="mut" style="font-size:12px">${r.celula_nome ? '🏠 ' + esc(r.celula_nome) : ''}${r.celula_nome && r.lider_nome && (souAdmin || perms.has('membros')) ? ' · ' : ''}${r.lider_nome && (souAdmin || perms.has('membros')) ? 'líder: ' + esc(r.lider_nome) : ''}</span>` : ''}${r.cadastrado_por_nome && (souAdmin || perms.has('membros')) ? `<br><span class="mut" style="font-size:12px">cadastrado por ${esc(r.cadastrado_por_nome)}</span>` : ''}${r.papel === 'lider' && (r.permissoes || []).length ? `<br><span class="mut" style="font-size:12px">pode: ${(r.permissoes || []).map(nomeModulo).map(esc).join(', ')}</span>` : ''}<br><span class="mut">${esc(telefoneFormatado(r.telefone))}</span></td>
           <td data-l="Situação">${sit}</td>
           <td data-l="Páginas">${r.topicos_lidos} de ${totPag()} (${pp}%)<div class="barra" style="margin-top:4px"><i style="width:${pp}%"></i></div></td>
           <td data-l="Semanas">${r.semanas_concluidas} de ${totSem()}</td>
@@ -652,7 +747,7 @@
       ['⏳ Esfriando (3 a 6 dias sem estudar)', membros.filter(r => r.ativado && dias(r) >= 3 && dias(r) < 7 && r.membro_id !== eu.id), /lembrete/i]
     ].filter(x => x[1].length);
     if (!g.length) return '<section class="card" style="margin-bottom:14px"><h2 style="margin-top:0">💛 Quem precisa de incentivo hoje</h2><p class="mut" style="margin:0">Ninguém atrasado. Glória a Deus! 🙌</p></section>';
-    const modelo = re => modelos.find(m => re.test(m.titulo) || re.test(m.texto)) || modelos[0];
+    const gerais = modelos.filter(m => (m.tipo || 'geral') === 'geral'), modelo = re => gerais.find(m => re.test(m.titulo) || re.test(m.texto)) || gerais[0];
     return `<section class="card" style="margin-bottom:14px"><h2 style="margin-top:0">💛 Quem precisa de incentivo hoje</h2>
       ${g.map(([t, rs, re]) => { const m = modelo(re); return `<p style="margin:12px 0 6px"><b>${t}</b> <span class="mut">(${rs.length})</span></p><div class="linha-acoes">${rs.slice(0, 30).map(r =>
         m ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(r.telefone, textoModelo(m, r)))}">💬 ${esc(r.nome.split(' ')[0])}</a>` : `<span class="pill">${esc(r.nome)}</span>`).join('')}</div>`; }).join('')}
@@ -667,13 +762,21 @@
   ];
   async function restaurarModelos() {
     if (!confirm('Trocar as mensagens prontas pelas mensagens padrão (com o nome da igreja)? As mensagens atuais serão apagadas.')) return;
-    const { error: e1 } = await sb.from('mensagens_modelo').delete().eq('igreja_id', eu.igreja_id);
+    const { error: e1 } = await sb.from('mensagens_modelo').delete().eq('igreja_id', eu.igreja_id).eq('tipo', 'geral');
     if (e1) return alert(e1.message);
-    const { error } = await sb.from('mensagens_modelo').insert(MODELOS_PADRAO.map(([titulo, texto], i) => ({ igreja_id: eu.igreja_id, titulo, texto, ordem: i + 1 })));
+    const { error } = await sb.from('mensagens_modelo').insert(MODELOS_PADRAO.map(([titulo, texto], i) => ({ igreja_id: eu.igreja_id, titulo, texto, ordem: i + 1, tipo: 'geral' })));
     if (error) return alert(error.message);
     await carregarModelos(); render(); alertaRapido('Mensagens atualizadas ✓');
   }
 
+  async function restaurarAniv() {
+    if (!confirm('Trocar as mensagens de aniversário pelas 10 mensagens padrão (com versículos)? As mensagens de aniversário atuais serão apagadas.')) return;
+    const { error: e1 } = await sb.from('mensagens_modelo').delete().eq('igreja_id', eu.igreja_id).eq('tipo', 'aniversario');
+    if (e1) return alert(/tipo/.test(e1.message) ? 'Rode o arquivo supabase/19_lideranca.sql.' : e1.message);
+    const { error } = await sb.from('mensagens_modelo').insert(ANIV_PADRAO.map(([titulo, texto], i) => ({ igreja_id: eu.igreja_id, titulo, texto, ordem: 100 + i, tipo: 'aniversario' })));
+    if (error) return alert(error.message);
+    await carregarModelos(); listaModelos(); alertaRapido('Mensagens de aniversário prontas ✓');
+  }
   function textoModelo(mod, r) {
     const semana = Math.min(totSem() || 1, (r.semanas_concluidas || 0) + 1);
     return mod.texto
@@ -688,7 +791,7 @@
     if (!r) return;
     if (tipo === 'msg') {
       abrirModal(`<h2 style="margin-top:0">💬 Mensagem para ${esc(r.nome)}</h2>
-        ${modelos.map(m => `<div class="card" style="margin-bottom:10px"><b>${esc(m.titulo)}</b>
+        ${modelos.filter(m => (m.tipo || 'geral') === 'geral').map(m => `<div class="card" style="margin-bottom:10px"><b>${esc(m.titulo)}</b>
           <p style="white-space:pre-wrap;font-size:15px">${esc(textoModelo(m, r))}</p>
           <a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(r.telefone, textoModelo(m, r)))}">Abrir no WhatsApp</a></div>`).join('') || '<p>Nenhuma mensagem cadastrada.</p>'}
         <button class="btn" data-fechar>Fechar</button>`);
@@ -728,6 +831,7 @@
         ${r.ativado ? '<p class="mut">O telefone é o login da pessoa e não pode ser alterado depois do primeiro acesso.</p>' : ''}
         <label>Perfil</label><select id="ePapel" ${r.membro_id === eu.id ? 'disabled' : ''}>${[['membro', 'Membro'], ['lider', 'Líder'], ['admin', 'Administrador (pode tudo)']].map(([p, t]) => `<option ${r.papel === p ? 'selected' : ''} value="${p}">${t}</option>`).join('')}</select>
         ${r.membro_id === eu.id ? '<p class="mut">Você não pode mudar o seu próprio perfil. Peça a outro administrador.</p>' : ''}
+        <label>Célula</label><select id="eCel"><option value="">— sem célula —</option></select>
         <label>Líder responsável</label><select id="eLider"><option value="">— nenhum —</option>${membros.filter(x => (x.papel === 'lider' || x.papel === 'admin') && x.membro_id !== r.membro_id).map(x => `<option value="${x.membro_id}" ${r.lider_id === x.membro_id ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>
         <div id="ePerms" class="${r.papel === 'lider' ? '' : 'oculto'}"><label style="margin-top:12px">O que este líder pode fazer no Painel</label>
           <div class="perms">${MODULOS.map(([k, t, d, pronto]) => `<label class="perm"><input type="checkbox" value="${k}" ${(r.permissoes || []).includes(k) ? 'checked' : ''}><span><b>${esc(t)}</b>${pronto ? '' : ' <span class="pill pend">em breve</span>'}<small>${esc(d)}</small></span></label>`).join('')}</div>
@@ -735,11 +839,15 @@
         <p class="erro" id="eErro"></p>
         <div class="linha-acoes"><button class="btn pri" id="eSalvar">Salvar</button><button class="btn" data-fechar>Cancelar</button></div>`);
       $('ePapel').onchange = () => $('ePerms').classList.toggle('oculto', $('ePapel').value !== 'lider');
+      sb.from('celulas').select('id,nome').order('nome').then(({ data }) => { if ($('eCel')) $('eCel').insertAdjacentHTML('beforeend', (data || []).map(c => `<option value="${c.id}" ${r.celula_id === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')); });
       $('eSalvar').onclick = async () => {
         const upd = { nome: $('eNome').value.trim(), lider_id: $('eLider').value || null };
+        const novaCel = $('eCel').value || null, mudouCel = novaCel !== (r.celula_id || null);
+        if (mudouCel) upd.celula_id = novaCel;
         if (r.membro_id !== eu.id) upd.papel = $('ePapel').value;
         if (upd.papel === 'lider') upd.permissoes = [...document.querySelectorAll('#ePerms input:checked')].map(x => x.value);
         if (!r.ativado) { const t = telefoneLimpo($('eTel').value); if (!t) return ($('eErro').textContent = 'Telefone inválido.'); upd.telefone = t; }
+        if (mudouCel && r.celula_id && novaCel && !confirm(`${r.nome.split(' ')[0]} está na ${r.celula_nome || 'outra célula'}. Mover para a nova célula?`)) return;
         const { error } = await sb.from('membros').update(upd).eq('id', r.membro_id);
         if (error) return ($('eErro').textContent = /duplicate|unique/i.test(error.message) ? 'Este telefone já está cadastrado.' : error.message);
         fecharModal(); await carregarMembros(); render();
@@ -756,30 +864,137 @@
     }
   }
 
-  async function cadastrar(e) {
-    e.preventDefault();
-    $('nErro').textContent = ''; $('nOk').innerHTML = '';
-    const nome = $('nNome').value.trim(), tel = telefoneLimpo($('nTel').value);
-    if (!tel) return ($('nErro').textContent = 'Telefone inválido. Use DDD + número.');
-    const bt = e.target.querySelector('button'); bt.disabled = true;
-    const novo = { igreja_id: eu.igreja_id, nome, telefone: tel, papel: 'membro' };
-    if (!souAdmin && !perms.has('membros')) novo.lider_id = eu.id;
-    const { data, error } = await sb.from('membros').insert(novo).select('id').single();
-    bt.disabled = false;
-    if (error) return ($('nErro').textContent = /duplicate|unique/i.test(error.message) ? 'Este telefone já está cadastrado.' : error.message);
-    e.target.reset();
-    await carregarMembros(); render();
-    const r = membros.find(x => x.membro_id === data.id);
-    const conv = modelos.find(m => m.texto.includes('{link}')) || { texto: 'Olá, {nome}! Seu acesso ao estudo bíblico: {link}' };
-    $('nOk').innerHTML = `<p class="okmsg">✓ ${esc(nome)} cadastrado(a).</p>
-      <div class="linha-acoes"><a class="btn zap" target="_blank" rel="noopener" href="${esc(zap(tel, textoModelo(conv, r)))}">💬 Enviar convite pelo WhatsApp</a>
-      <button class="btn" id="cpNovo">Copiar link</button></div>`;
-    $('cpNovo').onclick = () => acao('copiar', r);
+  // ---------- ➕ Adicionar membro: começa pelo WhatsApp (evita cadastro duplicado) ----------
+  async function celulasQuePosso() {
+    const { data } = await sb.from('celulas').select('id,nome,lider_id').eq('ativo', true).order('nome');
+    return (data || []).filter(c => pode('celulas') || c.lider_id === eu.id);
+  }
+  async function adicionarMembro(opc = {}) {
+    const cels = await celulasQuePosso(), depois = opc.depois || (() => {});
+    const selCel = (id, vazio) => `<select id="adCel">${vazio ? '<option value="">— sem célula —</option>' : ''}${cels.map(c => `<option value="${c.id}" ${(opc.celula || (cels.length === 1 && !vazio ? cels[0].id : '')) === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select>`;
+    abrirModal(`<h2 style="margin-top:0">➕ Adicionar membro</h2><p class="mut">Digite o WhatsApp da pessoa. Se ela já tiver cadastro, o sistema mostra e você só traz para a célula.</p>
+      <form id="adBusca" class="grade" style="align-items:end"><div><label for="adTel">WhatsApp com DDD</label><input id="adTel" inputmode="tel" placeholder="(21) 99999-9999" required></div><div><button class="btn pri" style="width:100%">Continuar</button></div></form>
+      <p class="erro" id="adErro"></p><div id="adRes"></div><div class="linha-acoes" style="margin-top:12px"><button class="btn" data-fechar>Fechar</button></div>`);
+    $('adTel').focus();
+    $('adBusca').onsubmit = async e => {
+      e.preventDefault(); $('adErro').textContent = ''; $('adRes').innerHTML = '';
+      const tel = telefoneLimpo($('adTel').value);
+      if (!tel) return ($('adErro').textContent = 'Telefone inválido. Use DDD + número.');
+      const { data: r, error } = await sb.rpc('buscar_whatsapp', { p_tel: tel });
+      if (error) return ($('adErro').textContent = /buscar_whatsapp|function/i.test(error.message) ? 'Rode o arquivo supabase/19_lideranca.sql no Supabase.' : error.message);
+      const res = $('adRes');
+      if (r.situacao === 'outra_igreja') { res.innerHTML = '<div class="card" style="background:var(--bg)">⚠️ Este número já está cadastrado <b>em outra igreja</b>. Se a pessoa mudou de igreja, o cadastro antigo precisa ser removido lá primeiro.</div>'; return; }
+      if (r.situacao === 'novo') {
+        res.innerHTML = `<div class="card" style="background:var(--bg)"><p style="margin-top:0">✨ Número sem cadastro. Vamos cadastrar:</p>
+          <label for="adNome">Nome completo</label><input id="adNome" maxlength="120" required>
+          ${cels.length ? `<label for="adCel">Célula</label>${selCel(opc.celula, pode('celulas') || souAdmin || perms.has('membros'))}` : ''}
+          <p class="erro" id="adErro2"></p><button class="btn pri" id="adCriar" style="margin-top:8px">Cadastrar e gerar convite</button></div>`;
+        $('adCriar').onclick = async () => {
+          const nome = $('adNome').value.trim(); if (nome.length < 2) return ($('adErro2').textContent = 'Informe o nome.');
+          const novo = { igreja_id: eu.igreja_id, nome, telefone: tel, papel: 'membro' };
+          if ($('adCel') && $('adCel').value) novo.celula_id = $('adCel').value;
+          if (!souAdmin && !perms.has('membros')) novo.lider_id = eu.id;
+          $('adCriar').disabled = true;
+          const { data: ins, error: e2 } = await sb.from('membros').insert(novo).select('id').single();
+          if (e2) { $('adCriar').disabled = false; return ($('adErro2').textContent = /duplicate|unique/i.test(e2.message) ? 'Este telefone já está cadastrado.' : e2.message); }
+          await carregarMembros();
+          const m = membros.find(x => x.membro_id === ins.id) || { nome, telefone: tel, convite_token: null };
+          const conv = modelos.find(x => (x.tipo || 'geral') === 'geral' && x.texto.includes('{link}')) || { texto: MODELOS_PADRAO[0][1] };
+          res.innerHTML = `<div class="card" style="background:var(--bg)"><p class="okmsg" style="margin-top:0">✓ ${esc(nome)} cadastrado(a)${novo.celula_id ? ' na ' + esc((cels.find(c => c.id === novo.celula_id) || {}).nome || 'célula') : ''}.</p>
+            <p class="mut">Agora mande o convite. Pelo link, a pessoa vê a igreja, a célula e o líder e só cria a senha.</p>
+            <div class="linha-acoes"><a class="btn zap" target="_blank" rel="noopener" href="${esc(zap(tel, textoModelo(conv, m)))}">Enviar convite pelo WhatsApp</a>${m.convite_token ? '<button class="btn" id="adCp">Copiar link</button>' : ''}</div></div>`;
+          if ($('adCp')) $('adCp').onclick = () => acao('copiar', m);
+          depois();
+        };
+        $('adNome').focus(); return;
+      }
+      const tagPed = r.pedido_pendente ? '<p class="pill pend" style="display:inline-block">já existe um pedido aguardando resposta</p>' : '';
+      const conv = !r.ativado ? '<span class="pill pend">ainda não fez o primeiro acesso</span>' : '';
+      if (r.situacao === 'minha_celula') { res.innerHTML = `<div class="card" style="background:var(--bg)">✓ <b>${esc(r.nome)}</b> já está na sua célula (${esc(r.celula || '')}). ${conv}</div>`; return; }
+      const outra = r.situacao === 'outra_celula', direto = pode('celulas') || (!outra && (r.meu_liderado || igrejaModo === 'auto'));
+      const txtBt = outra ? (pode('celulas') ? 'Mover para esta célula' : 'Pedir transferência ao administrador') : (direto ? 'Trazer para a célula' : 'Enviar pedido para a pessoa confirmar');
+      res.innerHTML = `<div class="card" style="background:var(--bg)"><p style="margin-top:0">👤 <b>${esc(r.nome)}</b> já é membro da igreja ${conv}<br>
+        <span class="mut">${outra ? 'Está na ' + esc(r.celula || 'outra célula') + '.' : 'Ainda não está em nenhuma célula.'}</span></p>${tagPed}
+        ${r.pedido_pendente ? '' : cels.length ? `<label for="adCel">Para qual célula</label>${selCel(opc.celula, false)}
+          <p class="mut" style="font-size:13px">${outra && !pode('celulas') ? 'Quem já está em outra célula só muda com a aprovação do administrador. O líder atual é avisado.' : direto ? 'A pessoa entra na célula agora e você passa a ser o líder dela.' : 'A pessoa recebe um aviso no app e confirma se quer entrar na sua célula.'}</p>
+          <p class="erro" id="adErro2"></p><button class="btn pri" id="adVinc">${txtBt}</button>` : '<p class="mut">Você ainda não lidera uma célula.</p>'}</div>`;
+      if ($('adVinc')) $('adVinc').onclick = async () => {
+        $('adVinc').disabled = true;
+        const { data: st, error: e3 } = await sb.rpc('vincular_membro', { p_membro: r.membro_id, p_celula: $('adCel').value });
+        if (e3) { $('adVinc').disabled = false; return ($('adErro2').textContent = e3.message); }
+        const MSG = { vinculado: '✓ Pronto! A pessoa já está na célula.', pedido_membro: '📩 Pedido enviado. Assim que a pessoa confirmar no app, ela entra na célula.',
+          pedido_admin: '📨 Pedido de transferência enviado ao administrador.', ja_esta: '✓ A pessoa já está nesta célula.', pedido_existente: 'Já existe um pedido aguardando resposta para esta pessoa.' };
+        res.innerHTML = `<div class="card" style="background:var(--bg)"><p class="okmsg" style="margin:0">${MSG[st] || st}</p></div>`;
+        depois();
+      };
+    };
+  }
+
+  // ---------- 🏠 Início do líder/admin: aniversários, pedidos, quem precisa de cuidado ----------
+  let aniPer = 'semana', igrejaModo = 'confirmar';
+  const aniMsgIdx = {};
+  const ANIV_PADRAO = [
+    ['Aniversário · Números 6', 'Feliz aniversário, {irmao} {nome}! 🎉\n\n“O SENHOR te abençoe, e te guarde: Faça resplandecer o SENHOR seu rosto sobre ti, e tenha de ti misericórdia: O SENHOR levante a ti seu rosto, e ponha em ti paz.” (Números 6:24-26)\n\nCom carinho, {lider} · {igreja}'],
+    ['Aniversário · Salmos 118', 'Parabéns, {irmao} {nome}! 🎂\n\n“Este é o dia que o SENHOR fez; jubilemos e nos alegremos nele.” (Salmos 118:24)\n\nQue Deus te encha de alegria hoje e sempre! {lider} · {igreja}'],
+    ['Aniversário · Jeremias 29', 'Feliz aniversário, {irmao} {nome}! 🙏\n\n“Porque eu sei os pensamentos que penso quanto a vós, diz o SENHOR, pensamentos de paz, e não de calamidade, para vos dar um futuro com esperança.” (Jeremias 29:11)\n\nUm novo ano cheio da presença de Deus! {lider} · {igreja}'],
+    ['Aniversário · Filipenses 1', 'Parabéns pelo seu dia, {irmao} {nome}! 🎉\n\n“E disto tenho certeza: aquele que começou em vós a boa obra irá completá-la até o dia de Jesus Cristo.” (Filipenses 1:6)\n\nCom carinho, {lider} · {igreja}'],
+    ['Aniversário · Salmos 90', 'Feliz aniversário, {irmao} {nome}! 🎂\n\n“Ensina-nos a contar nossos dias, de maneira que alcancemos um coração sábio.” (Salmos 90:12)\n\nQue este novo ano seja de muita sabedoria e paz. {lider} · {igreja}'],
+    ['Aniversário · Lamentações 3', 'Parabéns, {irmao} {nome}! 🌅\n\n“É pelas leais bondades do SENHOR que não somos consumidos, porque suas misericórdias não têm fim. Elas se renovam a cada manhã; grande é tua fidelidade.” (Lamentações 3:22-23)\n\nFeliz aniversário! {lider} · {igreja}'],
+    ['Aniversário · Provérbios 9', 'Feliz aniversário, {irmao} {nome}! 🎉\n\n“Porque por mim teus dias serão multiplicados; e anos de vida a ti serão aumentados.” (Provérbios 9:11)\n\nDeus abençoe sua vida! {lider} · {igreja}'],
+    ['Aniversário · Salmos 16', 'Parabéns, {irmao} {nome}! 🎂\n\n“Tu me farás ver o caminho da vida; em tua presença há fartura de alegrias; delícias estão à tua direita para sempre.” (Salmos 16:11)\n\nUm dia cheio de alegria para você! {lider} · {igreja}'],
+    ['Aniversário · 3 João', 'Feliz aniversário, {irmao} {nome}! 🙏\n\n“Amado, eu desejo que estejas bem em todas as coisas, e que tenhas saúde, assim como bem está a tua alma.” (3 João 1:2)\n\nCom carinho, {lider} · {igreja}'],
+    ['Aniversário · Salmos 121', 'Parabéns, {irmao} {nome}! 🎉\n\n“O SENHOR guardará tua saída e tua entrada, desde agora e para sempre.” (Salmos 121:8)\n\nQue Deus te guarde neste novo ano! {lider} · {igreja}']
+  ];
+  const modelosAniv = () => { const m = modelos.filter(x => x.tipo === 'aniversario'); return m.length ? m : ANIV_PADRAO.map(([titulo, texto]) => ({ titulo, texto })); };
+  const textoAniv = (a, i) => { const ms = modelosAniv(), m = ms[((i % ms.length) + ms.length) % ms.length], irm = a.sexo === 'M' ? 'irmão' : a.sexo === 'F' ? 'irmã' : '';
+    return m.texto.replaceAll('{irmao} ', irm ? irm + ' ' : '').replaceAll('{irmao}', irm).replaceAll('{nome}', a.nome.split(' ')[0]).replaceAll('{igreja}', nomeIgreja || 'nossa igreja').replaceAll('{lider}', eu.nome.split(' ')[0]); };
+  const idxAniv = a => aniMsgIdx[a.membro_id] ?? ([...a.membro_id].reduce((t, ch) => t + ch.charCodeAt(0), 0) + new Date().getFullYear());
+  const diasAte = (d, m) => { const h = new Date(); h.setHours(0, 0, 0, 0); const bis = y => y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+    const em = y => new Date(y, m - 1, m === 2 && d === 29 && !bis(y) ? 28 : d); let a = em(h.getFullYear()); if (a < h) a = em(h.getFullYear() + 1); return Math.round((a - h) / 864e5); };
+
+  async function telaInicio() {
+    const box = $('inicioAdm');
+    const [aR, pR, dR, cR, mR, eR, igR] = await Promise.all([sb.rpc('aniversariantes'), sb.rpc('vinculo_pedidos_lista'), sb.rpc('painel_discipulados'),
+      sb.from('celulas').select('id,nome,lider_id').eq('ativo', true), sb.rpc('membros_para_celula'),
+      sb.from('celula_encontros').select('celula_id,data,presentes').order('data', { ascending: false }).limit(80), sb.from('igrejas').select('vinculo_modo').eq('id', eu.igreja_id).maybeSingle()]);
+    if (igR.data && igR.data.vinculo_modo) igrejaModo = igR.data.vinculo_modo;
+    if (aR.error && /aniversariantes|function/i.test(aR.error.message)) { box.innerHTML = '<h1>Início</h1><p class="erro">Rode o arquivo supabase/19_lideranca.sql no Supabase para liberar esta tela.</p>'; return; }
+    const anis = (aR.data || []).map(a => ({ ...a, falta: diasAte(a.dia, a.mes) })), mesAtual = new Date().getMonth() + 1;
+    const lista = aniPer === 'hoje' ? anis.filter(a => a.falta === 0) : aniPer === 'semana' ? anis.filter(a => a.falta <= 6).sort((x, y) => x.falta - y.falta) : anis.filter(a => a.mes === mesAtual).sort((x, y) => x.dia - y.dia);
+    const quandoAniv = a => a.falta === 0 ? '<b style="color:var(--ok)">hoje 🎉</b>' : a.falta === 1 ? 'amanhã' : a.falta <= 6 ? 'em ' + a.falta + ' dias' : String(a.dia).padStart(2, '0') + '/' + String(a.mes).padStart(2, '0');
+    const peds = pR.data || [], pend = peds.filter(p => p.status === 'pendente' && !p.e_comigo);
+    const minhas = (cR.data || []).filter(c => c.lider_id === eu.id), pes = mR.data || [], encs = eR.data || [];
+    const faltou = minhas.flatMap(c => { const e = encs.find(x => x.celula_id === c.id); if (!e) return []; return pes.filter(p => p.celula_id === c.id && p.id !== eu.id && !e.presentes.includes(p.id)).map(p => ({ ...p, cel: c.nome, data: e.data })); });
+    const parados = (dR.data || []).filter(d => d.status === 'ativo' && d.discipulador_id === eu.id && (diasDesde((d.ultimo || d.inicio) + 'T12:00') ?? 0) >= 15);
+    const pendAcesso = membros.filter(r => !r.ativado && r.membro_id !== eu.id);
+    const ST = { pendente: '<span class="pill pend">aguardando</span>', aceito: '<span class="pill ok">aceito</span>', recusado: '<span class="pill parado">recusado</span>', cancelado: '<span class="pill">cancelado</span>' };
+    box.innerHTML = `<h1>Olá, ${esc(eu.nome.split(' ')[0])} 👋</h1>
+      <section class="card"><div class="linha-acoes" style="justify-content:space-between"><h2 style="margin:0">🎂 Aniversariantes</h2>
+        <div class="linha-acoes">${[['hoje', 'Hoje'], ['semana', 'Esta semana'], ['mes', 'Este mês']].map(([k, t]) => `<button class="btn peq ${aniPer === k ? 'pri' : ''}" data-per="${k}">${t}</button>`).join('')}</div></div>
+        ${lista.length ? `<div class="lista" style="margin-top:10px">${lista.map(a => `<div class="item" style="cursor:default"><span class="mini-foto" ${a.foto ? `data-foto="${esc(a.foto)}"` : ''}></span><span style="flex:1"><b>${esc(a.nome)}</b>${a.parabenizado ? ' <span class="pill ok">✔ parabenizado</span>' : ''}<br><span class="mut">${quandoAniv(a)}${a.idade ? ' · faz ' + a.idade + ' anos' : ''}${a.celula ? ' · ' + esc(a.celula) : ''}</span></span>
+          <button class="btn peq" data-outra="${a.membro_id}" title="Trocar a mensagem" aria-label="Trocar a mensagem">↻</button><a class="btn zap peq" target="_blank" rel="noopener" data-parab="${a.membro_id}" href="${esc(zap(a.telefone, textoAniv(a, idxAniv(a))))}">🎉 WhatsApp</a></div>`).join('')}</div>`
+          : `<p class="mut">${aniPer === 'hoje' ? 'Ninguém faz aniversário hoje.' : aniPer === 'semana' ? 'Nenhum aniversário nos próximos 7 dias.' : 'Nenhum aniversário neste mês.'}${anis.length ? '' : ' O aniversário aparece aqui quando a pessoa informa no primeiro acesso ou em Conta → Meus dados.'}</p>`}
+        <p class="mut" style="font-size:13px;margin:8px 0 0">O botão abre o WhatsApp com uma mensagem com versículo. ↻ troca a mensagem.</p></section>
+      ${pend.length || peds.some(p => !p.e_comigo) ? `<section class="card" style="margin-top:12px"><h2 style="margin-top:0">📩 Pedidos para entrar na célula</h2><div class="lista">${peds.filter(p => !p.e_comigo).slice(0, 20).map(p => `<div class="item" style="cursor:default"><span style="flex:1"><b>${esc(p.membro)}</b> ${ST[p.status]}<br><span class="mut">${p.tipo === 'transferir' ? `da ${esc(p.de_celula || 'outra célula')} para a ${esc(p.celula)}` : 'para a ' + esc(p.celula)} · pedido por ${esc(p.pedido_por || '—')} · ${quando(p.criado_em)}</span></span>
+        ${p.posso_responder ? `<button class="btn pri peq" data-resp="${p.id}" data-v="1">Aprovar</button><button class="btn peq" data-resp="${p.id}" data-v="0">Recusar</button>` : p.status === 'pendente' ? `<button class="btn peq" data-canc="${p.id}">Cancelar</button>` : ''}</div>`).join('')}</div></section>` : ''}
+      ${faltou.length ? `<section class="card" style="margin-top:12px"><h2 style="margin-top:0">🏠 Faltaram na última célula</h2><div class="linha-acoes">${faltou.map(p => p.telefone ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(p.telefone, `Oi, ${p.nome.split(' ')[0]}! Sentimos sua falta na ${p.cel}. Está tudo bem? Estamos orando por você. 🙏 ${eu.nome.split(' ')[0]}`))}">${esc(p.nome.split(' ')[0])}</a>` : `<span class="pill">${esc(p.nome)}</span>`).join('')}</div></section>` : ''}
+      ${parados.length ? `<section class="card" style="margin-top:12px"><h2 style="margin-top:0">🤝 Discípulos sem encontro há 15 dias ou mais</h2><div class="linha-acoes">${parados.map(d => d.discipulo_tel ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(d.discipulo_tel, `Oi, ${d.discipulo.split(' ')[0]}! Vamos marcar nosso próximo encontro? 🙏 ${eu.nome.split(' ')[0]}`))}">${esc(d.discipulo.split(' ')[0])}</a>` : `<span class="pill">${esc(d.discipulo)}</span>`).join('')}</div></section>` : ''}
+      ${pendAcesso.length ? `<section class="card" style="margin-top:12px"><h2 style="margin-top:0">🕊️ Convites ainda não aceitos (${pendAcesso.length})</h2><p class="mut">${pendAcesso.slice(0, 12).map(r => esc(r.nome.split(' ')[0])).join(', ')}${pendAcesso.length > 12 ? '…' : ''}</p><button class="btn peq" data-aba="membros">Ver e reenviar →</button></section>` : ''}
+      <section class="card" style="margin-top:12px"><div class="linha-acoes" style="justify-content:space-between"><h2 style="margin:0">➕ Adicionar pessoa</h2><button class="btn pri" id="inAdd">+ Adicionar membro</button></div></section>`;
+    ligarAbas();
+    box.querySelectorAll('[data-per]').forEach(b => b.onclick = () => { aniPer = b.dataset.per; telaInicio(); });
+    box.querySelectorAll('[data-foto]').forEach(el => BS.urlArquivo(el.dataset.foto).then(u => { if (u) el.style.backgroundImage = `url("${u}")`; }));
+    box.querySelectorAll('[data-outra]').forEach(b => b.onclick = () => { const a = anis.find(x => x.membro_id === b.dataset.outra); aniMsgIdx[a.membro_id] = idxAniv(a) + 1;
+      const z = box.querySelector(`[data-parab="${a.membro_id}"]`); z.href = zap(a.telefone, textoAniv(a, idxAniv(a))); alertaRapido('Mensagem trocada: ' + modelosAniv()[idxAniv(a) % modelosAniv().length].titulo); });
+    box.querySelectorAll('[data-parab]').forEach(b => b.addEventListener('click', () => { sb.rpc('marcar_parabens', { p_membro: b.dataset.parab }).then(() => setTimeout(telaInicio, 1500)); }));
+    box.querySelectorAll('[data-resp]').forEach(b => b.onclick = async () => { const { error } = await sb.rpc('responder_vinculo', { p_id: b.dataset.resp, p_aceitar: b.dataset.v === '1' }); if (error) return alert(error.message); alertaRapido(b.dataset.v === '1' ? 'Aprovado ✓' : 'Recusado'); await carregarMembros(); telaInicio(); });
+    box.querySelectorAll('[data-canc]').forEach(b => b.onclick = async () => { if (!confirm('Cancelar este pedido?')) return; const { error } = await sb.rpc('cancelar_vinculo', { p_id: b.dataset.canc }); if (error) return alert(error.message); telaInicio(); });
+    $('inAdd').onclick = () => adicionarMembro({ depois: async () => { await carregarMembros(); } });
   }
 
   // ---------- modelos de mensagem ----------
   function listaModelos() {
-    $('modelos').innerHTML = modelos.map(m => `<div class="card" style="margin-bottom:10px"><b>${esc(m.titulo)}</b>
+    $('modelos').innerHTML = modelos.map(m => `<div class="card" style="margin-bottom:10px"><b>${m.tipo === 'aniversario' ? '🎂 ' : ''}${esc(m.titulo)}</b>
       <p style="white-space:pre-wrap;font-size:15px;margin:6px 0">${esc(m.texto)}</p>
       <div class="linha-acoes"><button class="btn peq" data-ed="${m.id}">Editar</button><button class="btn peq" data-del="${m.id}">Excluir</button></div></div>`).join('');
     $('modelos').querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editarModelo(modelos.find(m => m.id === b.dataset.ed)));
@@ -792,11 +1007,12 @@
   function editarModelo(m) {
     abrirModal(`<h2 style="margin-top:0">${m ? 'Editar' : 'Nova'} mensagem</h2>
       <label>Título</label><input id="mTit" maxlength="80" value="${esc(m ? m.titulo : '')}">
+      <label>Tipo</label><select id="mTipo"><option value="geral">Mensagem geral</option><option value="aniversario" ${m && m.tipo === 'aniversario' ? 'selected' : ''}>🎂 Aniversário</option></select>
       <label>Texto</label><textarea id="mTxt" maxlength="2000">${esc(m ? m.texto : 'Olá, {nome}! ')}</textarea>
-      <p class="mut">Variáveis: {nome}, {link}, {semana}</p><p class="erro" id="mErro"></p>
+      <p class="mut">Variáveis: {nome}, {link}, {semana}, {igreja}, {lider} · no aniversário: {irmao}</p><p class="erro" id="mErro"></p>
       <div class="linha-acoes"><button class="btn pri" id="mSalvar">Salvar</button><button class="btn" data-fechar>Cancelar</button></div>`);
     $('mSalvar').onclick = async () => {
-      const reg = { titulo: $('mTit').value.trim(), texto: $('mTxt').value.trim() };
+      const reg = { titulo: $('mTit').value.trim(), texto: $('mTxt').value.trim(), tipo: $('mTipo').value };
       if (!reg.titulo || !reg.texto) return ($('mErro').textContent = 'Preencha título e texto.');
       const { error } = m ? await sb.from('mensagens_modelo').update(reg).eq('id', m.id)
         : await sb.from('mensagens_modelo').insert({ ...reg, igreja_id: eu.igreja_id, ordem: modelos.length + 1 });
