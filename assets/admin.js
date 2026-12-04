@@ -3,7 +3,7 @@
   const { sb, esc, telefoneLimpo, telefoneFormatado, diasDesde, quando, carregarConteudo } = BS;
   const app = document.getElementById('app');
   const $ = id => document.getElementById(id);
-  let C, eu, membros = [], modelos = [], filtro = { q: '', tipo: 'todos', cel: '' }, souSuper = false, souAdmin = false, perms = new Set(), aba = new URLSearchParams(location.search).get('aba') || 'inicio';
+  let C, eu, membros = [], modelos = [], filtro = { q: '', tipo: 'todos', cel: '', uni: '' }, souSuper = false, souAdmin = false, perms = new Set(), aba = new URLSearchParams(location.search).get('aba') || 'inicio';
   const BASE = location.href.replace(/admin\.html.*$/, '').replace(/[#?].*$/, '');
   const linkConvite = tok => BASE + 'index.html?convite=' + tok;
   // api.whatsapp.com/send (e não wa.me): o redirecionamento do wa.me estraga emojis no WhatsApp do computador
@@ -206,6 +206,8 @@
         <label for="igH">Nossa história</label><textarea id="igH" maxlength="6000" style="min-height:180px" placeholder="Como a igreja começou, a visão, os pastores…">${esc(I.historia || '')}</textarea>
       </div>
       <div class="linha-acoes" style="margin-top:14px"><button class="btn pri" id="igSalvar">Salvar</button><span class="estado" id="igEst"></span></div>
+      <h2 style="margin-top:28px">⛪ Unidades (sede e congregações)</h2>
+      <div class="card" id="unBox"></div>
       <h2 style="margin-top:28px">🔗 Quando o líder adiciona alguém que já é membro</h2>
       <div class="card"><div class="perms">
         <label class="perm"><input type="radio" name="vmodo" value="confirmar" ${(I.vinculo_modo || 'confirmar') === 'confirmar' ? 'checked' : ''}><span><b>A pessoa confirma (recomendado)</b><small>Ela recebe um aviso no app e aceita ou recusa entrar na célula. Evita que alguém seja colocado numa célula sem saber.</small></span></label>
@@ -219,7 +221,7 @@
     const ler = () => { I.nome = $('igN').value; I.cidade = $('igC').value; I.historia = $('igH').value; };
     box.querySelectorAll('[name=vmodo]').forEach(r => r.onchange = async () => { const { error } = await sb.rpc('definir_vinculo_modo', { p_modo: r.value });
       if (error) return alert(/definir_vinculo_modo|function/i.test(error.message) ? 'Rode o arquivo supabase/19_lideranca.sql.' : error.message); I.vinculo_modo = igrejaModo = r.value; alertaRapido('Configuração salva ✓'); });
-    telaWhatsApp();
+    telaWhatsApp(); telaUnidades();
     box.querySelectorAll('[data-cor]').forEach(b => b.onclick = () => { ler(); I.cor = b.dataset.cor; telaIgreja(); });
     $('igLogoArq').onchange = async e => { const f = e.target.files[0]; if (!f) return; ler();
       try { igLogoBlob = await BS.redimensionar(f, 512, 'image/png'); telaIgreja(); } catch (err) { $('igEst').textContent = err.message; } };
@@ -242,6 +244,24 @@
   }
 
   // ---------- 🏢 Igrejas (só o dono da plataforma) ----------
+  let unEdit = null;
+  async function telaUnidades() {
+    const box = $('unBox'); if (!box) return; await carregarUnidades();
+    const cont = id => membros.filter(m => m.unidade_id === id).length, ed = unEdit && unidades.find(u => u.id === unEdit);
+    box.innerHTML = `<p class="mut" style="margin-top:0">Cada célula, membro, programação da agenda e recado pode ser de uma unidade. O membro vê a agenda e os recados da igreja toda e da unidade dele.
+      Para um pastor cuidar só de uma congregação, dê a ele o perfil Líder com as permissões e escolha "Só na …" em Membros → Editar.</p>
+      ${unidades.length ? `<div class="lista">${unidades.map(u => `<div class="item" style="cursor:default${u.ativo ? '' : ';opacity:.55'}"><span style="flex:1"><b>${esc(u.nome)}</b>${u.sede ? ' <span class="tag">sede</span>' : ''}${u.ativo ? '' : ' <span class="pill">inativa</span>'}<br><span class="mut">${cont(u.id)} membro(s)${u.cidade ? ' · ' + esc(u.cidade) : ''}${u.endereco ? ' · ' + esc(u.endereco) : ''}</span></span>
+        <button class="btn peq" data-uned="${u.id}">✏️ Editar</button>${u.sede ? '' : `<button class="btn peq" data-unat="${u.id}" data-v="${u.ativo ? 0 : 1}">${u.ativo ? 'Desativar' : 'Ativar'}</button>`}</div>`).join('')}</div>` : '<p class="erro">Rode o arquivo supabase/20_unidades.sql no Supabase.</p>'}
+      <form id="fUn" class="grade" style="margin-top:12px;align-items:end${unidades.length ? '' : ';display:none'}"><div><label for="unN">${ed ? '✏️ Nome' : 'Nova unidade'}</label><input id="unN" maxlength="80" required placeholder="Ex.: Congregação Mesquita" value="${esc(ed ? ed.nome : '')}"></div>
+        <div><label for="unC">Cidade</label><input id="unC" maxlength="80" value="${esc(ed ? ed.cidade : '')}"></div><div><label for="unE">Endereço</label><input id="unE" maxlength="200" value="${esc(ed ? ed.endereco : '')}"></div>
+        <div class="linha-acoes"><button class="btn pri">${ed ? 'Salvar' : '+ Adicionar'}</button>${ed ? '<button type="button" class="btn" id="unCanc">Cancelar</button>' : ''}</div></form><p class="erro" id="unErro"></p>`;
+    box.querySelectorAll('[data-uned]').forEach(b => b.onclick = () => { unEdit = b.dataset.uned; telaUnidades(); });
+    box.querySelectorAll('[data-unat]').forEach(b => b.onclick = async () => { const { error } = await sb.from('unidades').update({ ativo: b.dataset.v === '1' }).eq('id', b.dataset.unat); if (error) return alert(error.message); telaUnidades(); });
+    if ($('unCanc')) $('unCanc').onclick = () => { unEdit = null; telaUnidades(); };
+    $('fUn').onsubmit = async e => { e.preventDefault(); const reg = { nome: $('unN').value.trim(), cidade: $('unC').value.trim(), endereco: $('unE').value.trim() };
+      const { error } = ed ? await sb.from('unidades').update(reg).eq('id', ed.id) : await sb.from('unidades').insert({ ...reg, igreja_id: eu.igreja_id });
+      if (error) return ($('unErro').textContent = error.message); unEdit = null; alertaRapido('Unidade salva ✓'); telaUnidades(); };
+  }
   async function telaWhatsApp() {
     const box = $('waBox'); if (!box) return;
     const [{ data: cfg, error }, { data: fila }] = await Promise.all([sb.from('whatsapp_config').select('*').eq('igreja_id', eu.igreja_id).maybeSingle(),
@@ -269,25 +289,76 @@
     if ($('waTirar')) $('waTirar').onclick = async () => { if (!confirm('Apagar o token? O envio automático será desligado.')) return; const { error: e } = await sb.rpc('whatsapp_apagar_token'); if (e) return alert(e.message); telaWhatsApp(); };
   }
 
+  // ---------- 🚨 Erros (plataforma: todas as igrejas) · 🩺 Saúde (admin: só a igreja dele) ----------
+  let errFiltro = { ig: '', st: 'abertos', or: '' };
+  const ORIG = { app: '📱 app', painel: '🖥️ painel', servidor: '⚙️ servidor', relato: '🛟 relato' };
+  async function telaErros(todas) {
+    const box = $('errosAdm');
+    const [eR, iR] = await Promise.all([sb.from('erros_log').select('*').order('ultimo_em', { ascending: false }).limit(400), todas ? sb.rpc('super_painel') : Promise.resolve({ data: [] })]);
+    if (eR.error) { box.innerHTML = `<h1>${todas ? 'Erros' : 'Saúde do sistema'}</h1><p class="erro">Rode o arquivo supabase/21_plataforma.sql no Supabase.</p>`; return; }
+    const igs = new Map((iR.data || []).map(i => [i.id, i.nome]));
+    let lista = eR.data || [];
+    if (!todas) lista = lista.filter(e => e.igreja_id === eu.igreja_id);
+    const abertos = lista.filter(e => e.status !== 'resolvido'), dia = lista.filter(e => Date.now() - new Date(e.ultimo_em) < 864e5);
+    const vis = lista.filter(e => (!errFiltro.ig || (errFiltro.ig === '-' ? !e.igreja_id : e.igreja_id === errFiltro.ig)) && (!errFiltro.or || e.origem === errFiltro.or)
+      && (errFiltro.st === 'todos' || (errFiltro.st === 'abertos' ? e.status !== 'resolvido' : e.status === errFiltro.st)));
+    const ST = { novo: '<span class="pill parado">novo</span>', visto: '<span class="pill pend">visto</span>', resolvido: '<span class="pill ok">resolvido</span>' };
+    box.innerHTML = `<h1>${todas ? '🚨 Erros de todas as igrejas' : '🩺 Saúde do sistema'}</h1>
+      <p class="mut">${todas ? 'Cada erro igual vira uma linha só, com a contagem. Você recebe aviso no celular quando surge um erro novo e um resumo às 8h.' : 'Problemas que aconteceram no app da sua igreja e relatos enviados pelos membros. A equipe do Bíblia Sagrada também recebe e trata os erros técnicos.'}</p>
+      <div class="resumo"><div class="card"><b>${abertos.length}</b>em aberto</div><div class="card"><b>${dia.reduce((t, e) => t + e.contagem, 0)}</b>ocorrências em 24h</div><div class="card"><b>${lista.filter(e => e.origem === 'relato' && e.status !== 'resolvido').length}</b>relatos de membros</div></div>
+      <div class="linha-acoes" style="margin:12px 0">${todas ? `<select id="erIg"><option value="">Todas as igrejas</option><option value="-" ${errFiltro.ig === '-' ? 'selected' : ''}>Antes do login / servidor</option>${[...igs].map(([id, n]) => `<option value="${id}" ${errFiltro.ig === id ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}
+        <select id="erSt">${[['abertos', 'Em aberto'], ['novo', 'Novos'], ['visto', 'Vistos'], ['resolvido', 'Resolvidos'], ['todos', 'Todos']].map(([k, t]) => `<option value="${k}" ${errFiltro.st === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <select id="erOr"><option value="">Todas as origens</option>${Object.entries(ORIG).map(([k, t]) => `<option value="${k}" ${errFiltro.or === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div class="lista">${vis.map(e => `<div class="item" style="cursor:default;align-items:flex-start"><span style="flex:1;min-width:0"><b>${e.origem === 'relato' ? '🛟 ' : ''}${esc(e.mensagem)}</b> ${ST[e.status]}<br>
+        <span class="mut" style="font-size:13px">${ORIG[e.origem] || esc(e.origem)}${todas ? ' · ' + esc(e.igreja_id ? igs.get(e.igreja_id) || 'igreja' : 'antes do login') : ''}${e.unidade_id && multiUnid() ? ' · ' + esc(nomeUnid(e.unidade_id)) : ''} · <b>${e.contagem}×</b> · ${e.usuarios.length} pessoa(s) · último ${quando(e.ultimo_em)} ${new Date(e.ultimo_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${e.tela ? ' · ' + esc(e.tela) : ''}${e.versao ? ' · v' + esc(e.versao) : ''}</span>
+        ${todas && (e.detalhe || e.aparelho) ? `<details style="margin-top:4px"><summary class="mut" style="font-size:13px;cursor:pointer">detalhes técnicos</summary><pre style="white-space:pre-wrap;font-size:12px;margin:6px 0">${esc(e.detalhe)}\n${esc(e.aparelho)}</pre></details>` : ''}</span>
+        ${e.status === 'novo' ? `<button class="btn peq" data-est="${e.id}" data-v="visto">Visto</button>` : ''}${e.status !== 'resolvido' ? `<button class="btn peq pri" data-est="${e.id}" data-v="resolvido">Resolvido</button>` : `<button class="btn peq" data-est="${e.id}" data-v="novo">Reabrir</button>`}</div>`).join('') || '<p class="mut">Nenhum erro aqui. 🙌</p>'}</div>`;
+    const f = (id, k) => { if ($(id)) $(id).onchange = ev => { errFiltro[k] = ev.target.value; telaErros(todas); }; };
+    f('erIg', 'ig'); f('erSt', 'st'); f('erOr', 'or');
+    box.querySelectorAll('[data-est]').forEach(b => b.onclick = async () => { const { error } = await sb.rpc('erro_status', { p_id: +b.dataset.est, p_status: b.dataset.v }); if (error) return alert(error.message); telaErros(todas); });
+  }
+
+  // ---------- 🏢 Igrejas (plataforma): situação, plano, recursos, números e saúde ----------
+  const SIT = { teste: '<span class="pill pend">teste</span>', ativa: '<span class="pill ok">ativa</span>', suspensa: '<span class="pill parado">suspensa</span>', cancelada: '<span class="pill">cancelada</span>' };
   async function telaIgrejas(novo) {
     const box = $('igrejasAdm');
-    const { data, error } = await sb.rpc('super_igrejas');
-    if (error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(error.message)}. Rode o arquivo supabase/12_igreja.sql.</p>`; return; }
-    box.innerHTML = `<h1>Igrejas</h1><p class="mut">Crie uma igreja e envie o link de primeiro acesso ao responsável. Ele entra como administrador e cadastra os membros.</p>
-      ${novo ? `<div class="card" style="border-color:var(--ok)"><h3 style="margin-top:0">✓ ${esc(novo.igreja)} criada</h3><p>Link de primeiro acesso de <b>${esc(novo.nome)}</b>:</p><p><input readonly value="${esc(novo.link)}" onclick="this.select()"></p>
-        <div class="linha-acoes"><a class="btn zap" target="_blank" rel="noopener" href="${esc(zap(novo.tel, novo.msg))}">💬 Enviar no WhatsApp</a><button class="btn" id="igCopiar">Copiar link</button></div></div>` : ''}
+    let { data, error } = await sb.rpc('super_painel');
+    if (error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(error.message)}. Rode o arquivo supabase/21_plataforma.sql.</p>`; return; }
+    const hoje = hojeISO(), ativas = data.filter(r => r.situacao === 'ativa').length, vence = data.filter(r => r.vencimento && r.vencimento <= hoje && ['ativa', 'teste'].includes(r.situacao));
+    box.innerHTML = `<h1>🏢 Igrejas da plataforma</h1><p class="mut">Cada igreja é uma matriz com as suas unidades. Uma atualização vale para todas. Crie uma igreja e envie o link de primeiro acesso ao responsável.</p>
+      <div class="resumo"><div class="card"><b>${data.length}</b>igrejas</div><div class="card"><b>${ativas}</b>ativas</div><div class="card"><b>${data.reduce((t, r) => t + r.ativos_7d, 0)}</b>pessoas ativas (7 dias)</div><div class="card"><b>${data.reduce((t, r) => t + r.erros_abertos, 0)}</b>erros em aberto</div></div>
+      ${vence.length ? `<div class="card" style="border-color:var(--erro);margin-top:12px">⚠️ Vencimento chegou: ${vence.map(r => esc(r.nome)).join(', ')}</div>` : ''}
+      ${novo ? `<div class="card" style="border-color:var(--ok);margin-top:12px"><h3 style="margin-top:0">✓ ${esc(novo.igreja)} criada</h3><p>Link de primeiro acesso de <b>${esc(novo.nome)}</b>:</p><p><input readonly value="${esc(novo.link)}" onclick="this.select()"></p>
+        <div class="linha-acoes"><a class="btn zap" target="_blank" rel="noopener" href="${esc(zap(novo.tel, novo.msg))}">Enviar no WhatsApp</a><button class="btn" id="igCopiar">Copiar link</button></div></div>` : ''}
+      <div class="lista" style="margin-top:12px">${data.map(r => `<div class="item" style="cursor:default;align-items:flex-start"><span style="flex:1"><b>${esc(r.nome)}</b> ${SIT[r.situacao] || ''} <span class="tag">${esc(r.plano)}</span>${r.id === eu.igreja_id ? ' <span class="mut">(sua)</span>' : ''}<br>
+        <span class="mut" style="font-size:13px">${r.cidade ? esc(r.cidade) + ' · ' : ''}${r.ativados}/${r.membros} com acesso · ${r.ativos_7d} ativos em 7 dias · ${r.celulas} células · ${r.unidades} unidade(s) · último acesso ${quando(r.ultimo_acesso)}</span><br>
+        <span class="mut" style="font-size:13px">Admin: ${esc(r.admins || '—')}${r.responsavel ? ' · Responsável: ' + esc(r.responsavel) : ''}${r.vencimento ? ' · vence ' + dataBR(r.vencimento) : ''}${(r.recursos_off || []).length ? ' · desligado: ' + r.recursos_off.map(nomeModulo).map(esc).join(', ') : ''}</span>
+        ${r.erros_abertos ? `<br><a href="#" data-verr="${r.id}" style="font-size:13px;color:var(--erro)">🚨 ${r.erros_abertos} erro(s) em aberto · ${r.erros_7d} ocorrências em 7 dias</a>` : ''}</span>
+        <button class="btn peq" data-iged="${r.id}">✏️ Editar</button></div>`).join('')}</div>
       <div class="card" style="margin-top:12px"><h3 style="margin-top:0">Nova igreja</h3>
         <form id="fIgNova"><label for="niN">Nome da igreja</label><input id="niN" maxlength="120" required>
         <label for="niC">Cidade</label><input id="niC" maxlength="80">
         <label for="niP">Nome do pastor ou responsável</label><input id="niP" maxlength="120" required>
         <label for="niT">WhatsApp do responsável</label><input id="niT" inputmode="tel" placeholder="(21) 99999-9999" required>
-        <p class="erro" id="niErro"></p><button class="btn pri">Criar igreja</button></form></div>
-      <div class="scroll" style="margin-top:14px"><table class="adm"><thead><tr><th>Igreja</th><th>Membros</th><th>Administrador</th><th>Último acesso</th><th>Situação</th><th></th></tr></thead><tbody>
-      ${(data || []).map(r => `<tr><td data-l="Igreja"><b>${esc(r.nome)}</b>${r.cidade ? `<br><span class="mut">${esc(r.cidade)}</span>` : ''}</td>
-        <td data-l="Membros">${r.ativados} de ${r.membros} ativos</td><td data-l="Admin">${esc(r.admins || '—')}</td><td data-l="Acesso">${quando(r.ultimo_acesso)}</td>
-        <td data-l="Situação"><span class="pill ${r.ativo ? 'ok' : 'pend'}">${r.ativo ? 'ativa' : 'suspensa'}</span></td>
-        <td>${r.id === eu.igreja_id ? '<span class="mut">sua igreja</span>' : `<button class="btn peq" data-at="${r.id}" data-v="${r.ativo ? 0 : 1}">${r.ativo ? 'Suspender' : 'Reativar'}</button>`}</td></tr>`).join('')}</tbody></table></div>`;
+        <p class="erro" id="niErro"></p><button class="btn pri">Criar igreja</button></form></div>`;
     if ($('igCopiar')) $('igCopiar').onclick = async () => { try { await navigator.clipboard.writeText(novo.link); alertaRapido('Link copiado ✓'); } catch (e) {} };
+    box.querySelectorAll('[data-verr]').forEach(a2 => a2.onclick = ev => { ev.preventDefault(); errFiltro = { ig: a2.dataset.verr, st: 'abertos', or: '' }; aba = 'erros'; render(); });
+    box.querySelectorAll('[data-iged]').forEach(b => b.onclick = () => { const r = data.find(x => x.id === b.dataset.iged);
+      abrirModal(`<h2 style="margin-top:0">✏️ ${esc(r.nome)}</h2>
+        <div class="grade"><div><label for="ieS">Situação</label><select id="ieS">${Object.keys(SIT).map(k => `<option value="${k}" ${r.situacao === k ? 'selected' : ''}>${k[0].toUpperCase() + k.slice(1)}</option>`).join('')}</select></div>
+          <div><label for="ieP">Plano</label><input id="ieP" maxlength="40" value="${esc(r.plano)}" placeholder="Ex.: básico, completo"></div><div><label for="ieV">Vencimento</label><input id="ieV" type="date" value="${r.vencimento || ''}"></div></div>
+        <p class="mut" style="font-size:13px">Suspensa ou cancelada: ninguém da igreja acessa a área da igreja até você reativar. Teste e ativa funcionam normalmente.</p>
+        <label>Recursos ligados para esta igreja</label><div class="perms">${MODULOS.map(([k, t]) => `<label class="perm"><input type="checkbox" value="${k}" ${(r.recursos_off || []).includes(k) ? '' : 'checked'}><span><b>${esc(t)}</b></span></label>`).join('')}</div>
+        <div class="grade"><div><label for="ieR">Responsável (contrato)</label><input id="ieR" maxlength="120" value="${esc(r.responsavel)}"></div><div><label for="ieT">WhatsApp do responsável</label><input id="ieT" inputmode="tel" value="${esc(r.responsavel_tel ? telefoneFormatado(r.responsavel_tel) : '')}"></div></div>
+        <label for="ieO">Observações internas (só você vê)</label><textarea id="ieO" maxlength="2000" style="min-height:70px">${esc(r.obs_plataforma)}</textarea>
+        <p class="erro" id="ieErro"></p><div class="linha-acoes"><button class="btn pri" id="ieSalvar">Salvar</button><button class="btn" data-fechar>Cancelar</button></div>`);
+      $('ieSalvar').onclick = async () => {
+        const off = [...document.querySelectorAll('#modalCorpo .perm input')].filter(x => !x.checked).map(x => x.value), sit = $('ieS').value;
+        if (['suspensa', 'cancelada'].includes(sit) && sit !== r.situacao && !confirm(`Deixar ${r.nome} como ${sit}? Os membros perdem o acesso à área da igreja.`)) return;
+        const { error: er } = await sb.rpc('super_salvar_igreja', { p_id: r.id, p_situacao: sit, p_plano: $('ieP').value.trim(), p_recursos_off: off, p_vencimento: $('ieV').value || null,
+          p_responsavel: $('ieR').value.trim(), p_responsavel_tel: $('ieT').value, p_obs: $('ieO').value });
+        if (er) return ($('ieErro').textContent = er.message); fecharModal(); alertaRapido('Igreja salva ✓'); telaIgrejas();
+      }; });
     $('fIgNova').onsubmit = async e => {
       e.preventDefault(); const tel = telefoneLimpo($('niT').value), nome = $('niP').value.trim(), ig = $('niN').value.trim();
       if (!tel) { $('niErro').textContent = 'Telefone inválido. Use DDD + número.'; return; }
@@ -296,40 +367,63 @@
       const link = linkConvite(tok);
       telaIgrejas({ igreja: ig, nome, tel, link, msg: `Olá, ${nome.split(' ')[0]}! 🙏 A ${ig} já está cadastrada no Bíblia Sagrada. Acesse pelo link abaixo, confirme seu nome e crie sua senha. Você entra como administrador e pode cadastrar os membros:\n${link}` });
     };
-    box.querySelectorAll('[data-at]').forEach(b => b.onclick = async () => {
-      const on = b.dataset.v === '1'; if (!on && !confirm('Suspender esta igreja? Os membros dela deixam de acessar o app até você reativar.')) return;
-      const { error: er } = await sb.rpc('super_ativar_igreja', { p_id: b.dataset.at, p_ativo: on }); if (er) return alert(er.message); telaIgrejas();
-    });
   }
+
 
   // ---------- 📣 Recados: para a igreja toda (admin / permissão "avisos") ou para os liderados (líder) ----------
   const dataHora = iso => new Date(iso).toLocaleString('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const localISO = d => { const z = new Date(d.getTime() - d.getTimezoneOffset() * 6e4); return z.toISOString().slice(0, 16); };
+  // ---------- unidades (sede e congregações) e horários múltiplos: peças usadas em várias telas ----------
+  let unidades = [];
+  async function carregarUnidades() { const { data, error } = await sb.from('unidades').select('*').order('sede', { ascending: false }).order('nome'); unidades = error ? [] : (data || []); }
+  const nomeUnid = id => (unidades.find(u => u.id === id) || {}).nome || '';
+  const multiUnid = () => unidades.filter(u => u.ativo).length > 1;
+  const unidGestor = () => eu.papel === 'lider' ? eu.gestor_unidade || null : null;
+  // select de unidade: "toda" = permite "Toda a igreja" (agenda/recados). Admin de unidade só vê a dele.
+  const selUnid = (id, atual, toda) => { const g = unidGestor(), us = unidades.filter(u => u.ativo && (!g || u.id === g));
+    if (!multiUnid() && !g) return `<input type="hidden" id="${id}" value="${toda ? '' : esc(atual || (us[0] || {}).id || '')}">`;
+    return `<div><label for="${id}">Unidade</label><select id="${id}">${toda && !g ? `<option value="">Toda a igreja</option>` : ''}${us.map(u => `<option value="${u.id}" ${atual === u.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></div>`; };
+  const hzLinha = h => `<div class="linha-acoes hz-h" style="margin-bottom:6px"><select class="hz-d" style="width:auto" aria-label="Dia">${DIAS.map((t, i) => `<option value="${i}" ${h.d === i ? 'selected' : ''}>${t}</option>`).join('')}</select><input class="hz-hr" type="time" value="${esc(h.h)}" style="width:auto" aria-label="Hora"><button type="button" class="btn peq hz-x" aria-label="Tirar horário">✕</button></div>`;
+  const hzHtml = (cid, hs, rot) => `<label>${rot || 'Dias e horários'}</label><div id="${cid}">${((hs && hs.length) ? hs : [{ d: 0, h: '19:00' }]).map(hzLinha).join('')}</div><button type="button" class="btn peq" data-hzmais="${cid}" style="margin:2px 0 6px">+ outro dia/horário</button>`;
+  function hzLigar(cid) { const c = $(cid); if (!c) return; const lig = () => c.querySelectorAll('.hz-x').forEach(b => b.onclick = () => { if (c.querySelectorAll('.hz-h').length > 1) b.closest('.hz-h').remove(); });
+    document.querySelector(`[data-hzmais="${cid}"]`).onclick = () => { const u = [...c.querySelectorAll('.hz-h')].pop(); c.insertAdjacentHTML('beforeend', hzLinha({ d: u ? +u.querySelector('.hz-d').value : 0, h: u ? u.querySelector('.hz-hr').value : '19:00' })); lig(); }; lig(); }
+  const hzLer = cid => [...$(cid).querySelectorAll('.hz-h')].map(l => ({ d: +l.querySelector('.hz-d').value, h: l.querySelector('.hz-hr').value })).filter(h => /^\d\d:\d\d$/.test(h.h))
+    .filter((h, i, arr) => arr.findIndex(x => x.d === h.d && x.h === h.h) === i).sort((x, y) => x.d - y.d || x.h.localeCompare(y.h));
+  // "Quarta 19:30 · Domingo 09:00 e 18:00"
+  const hzTxt = hs => { const por = {}; (hs || []).forEach(h => (por[h.d] ||= []).push(h.h)); return Object.keys(por).map(Number).sort((a, b2) => a - b2).map(d => DIAS[d] + ' ' + por[d].sort().join(' e ')).join(' · '); };
+  const periodo = (i, f) => i || f ? (i ? 'de ' + dataBR(i) : '') + (f ? (i ? ' ' : '') + 'até ' + dataBR(f) : '') : '';
+
   async function telaRecados() {
     const box = $('recadosAdm');
     const { data, error } = await sb.from('recados').select('*').order('publicar_em', { ascending: false }).limit(60);
     if (error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(error.message)}. Rode o arquivo supabase/14_comunicacao.sql.</p>`; return; }
     const meus = (data || []).filter(r => souAdmin || r.autor_id === eu.id), agora = Date.now();
-    const podeIgreja = pode('avisos');
-    box.innerHTML = `<h1>Recados</h1><p class="mut">O recado aparece em destaque no app, com aviso de novo. Você pode agendar para a hora certa.</p>
-      <form class="card" id="fRec"><label for="rcT">Título</label><input id="rcT" maxlength="120" required placeholder="Ex.: Célula hoje às 20h">
-        <label for="rcX">Mensagem</label><textarea id="rcX" maxlength="3000" style="min-height:90px"></textarea>
-        <label for="rcP">Para quem</label><select id="rcP">${podeIgreja ? '<option value="igreja">Toda a igreja</option>' : ''}<option value="liderados">Meus liderados</option></select>
-        <div class="grade"><div><label for="rcQ">Quando</label><input id="rcQ" type="datetime-local" value="${localISO(new Date())}"></div>
-        <div><label for="rcV">Some depois de</label><select id="rcV"><option value="">Não some</option><option value="1">1 dia</option><option value="7" selected>7 dias</option><option value="30">30 dias</option></select></div></div>
-        <p class="erro" id="rcErro"></p><button class="btn pri">Enviar recado</button></form>
+    const podeIgreja = pode('avisos'), ed = recEdit && meus.find(r => r.id === recEdit);
+    const diasV = ed && ed.expira_em ? Math.round((new Date(ed.expira_em) - new Date(ed.publicar_em)) / 864e5) : null;
+    box.innerHTML = `<h1>Recados</h1><p class="mut">O recado aparece em destaque no app, com aviso de novo. Você pode agendar para a hora certa e escolher até quando fica no ar.</p>
+      <form class="card" id="fRec" ${ed ? 'style="border-color:var(--az)"' : ''}>${ed ? '<b>✏️ Editando recado</b>' : ''}<label for="rcT">Título</label><input id="rcT" maxlength="120" required placeholder="Ex.: Célula hoje às 20h" value="${esc(ed ? ed.titulo : '')}">
+        <label for="rcX">Mensagem</label><textarea id="rcX" maxlength="3000" style="min-height:90px">${esc(ed ? ed.texto : '')}</textarea>
+        <div class="grade"><div><label for="rcP">Para quem</label><select id="rcP">${podeIgreja ? `<option value="igreja" ${ed && ed.publico === 'igreja' ? 'selected' : ''}>A igreja (ou uma unidade)</option>` : ''}<option value="liderados" ${ed && ed.publico === 'liderados' ? 'selected' : ''}>Meus liderados</option></select></div>
+          <div id="rcUBox">${podeIgreja ? selUnid('rcU', ed ? ed.unidade_id : '', true) : ''}</div></div>
+        <div class="grade"><div><label for="rcQ">Publicar em</label><input id="rcQ" type="datetime-local" value="${localISO(ed ? new Date(ed.publicar_em) : new Date())}"></div>
+        <div><label for="rcV">Fica no ar</label><select id="rcV"><option value="">Até eu apagar</option>${[[1, '1 dia'], [3, '3 dias'], [7, '7 dias'], [15, '15 dias'], [30, '30 dias']].map(([v, t]) => `<option value="${v}" ${(ed ? diasV === v : v === 7) ? 'selected' : ''}>${t}</option>`).join('')}${ed && diasV && ![1, 3, 7, 15, 30].includes(diasV) ? `<option value="${diasV}" selected>${diasV} dias</option>` : ''}</select></div></div>
+        <p class="erro" id="rcErro"></p><div class="linha-acoes"><button class="btn pri">${ed ? 'Salvar alterações' : 'Enviar recado'}</button>${ed ? '<button type="button" class="btn" id="rcCanc">Cancelar</button>' : ''}</div></form>
       <h2>Enviados</h2><div class="lista">${meus.map(r => { const pub = new Date(r.publicar_em).getTime(), exp = r.expira_em && new Date(r.expira_em).getTime() < agora;
         const st = pub > agora ? `<span class="pill pend">agendado · ${esc(dataHora(r.publicar_em))}</span>` : exp ? '<span class="pill">expirado</span>' : '<span class="pill ok">no ar</span>';
-        return `<div class="item" style="cursor:default;align-items:flex-start"><span style="flex:1"><b>${esc(r.titulo)}</b> ${st}<br><span class="mut">${r.publico === 'igreja' ? 'Toda a igreja' : 'Liderados'} · ${esc(r.autor_nome)} · ${esc(dataHora(r.publicar_em))}</span>${r.texto ? `<br><span style="white-space:pre-wrap">${esc(r.texto)}</span>` : ''}<br><span class="mut" data-vis="${r.id}"></span></span>
-          <button class="btn peq" data-vistos="${r.id}">👁 Vistos</button><button class="btn peq" data-apagar="${r.id}">Apagar</button></div>`; }).join('') || '<p class="mut">Nenhum recado ainda.</p>'}</div>`;
+        return `<div class="item" style="cursor:default;align-items:flex-start"><span style="flex:1"><b>${esc(r.titulo)}</b> ${st}<br><span class="mut">${r.publico === 'igreja' ? (r.unidade_id ? esc(nomeUnid(r.unidade_id)) : 'Toda a igreja') : 'Liderados'} · ${esc(r.autor_nome)} · ${esc(dataHora(r.publicar_em))}${r.expira_em ? ' até ' + esc(dataHora(r.expira_em)) : ''}</span>${r.texto ? `<br><span style="white-space:pre-wrap">${esc(r.texto)}</span>` : ''}<br><span class="mut" data-vis="${r.id}"></span></span>
+          <button class="btn peq" data-vistos="${r.id}">👁 Vistos</button><button class="btn peq" data-ed="${r.id}">✏️ Editar</button><button class="btn peq" data-apagar="${r.id}">Apagar</button></div>`; }).join('') || '<p class="mut">Nenhum recado ainda.</p>'}</div>`;
+    const togU = () => { const u = $('rcUBox'); if (u) u.classList.toggle('oculto', $('rcP').value !== 'igreja'); }; $('rcP').onchange = togU; togU();
+    if ($('rcCanc')) $('rcCanc').onclick = () => { recEdit = null; telaRecados(); };
     $('fRec').onsubmit = async e => {
-      e.preventDefault(); const q = $('rcQ').value ? new Date($('rcQ').value) : new Date(), v = +$('rcV').value;
-      const rec = { igreja_id: eu.igreja_id, autor_id: eu.id, autor_nome: eu.nome, titulo: $('rcT').value.trim(), texto: $('rcX').value.trim(), publico: $('rcP').value,
+      e.preventDefault(); const q = $('rcQ').value ? new Date($('rcQ').value) : new Date(), v = +$('rcV').value, pubIg = $('rcP').value === 'igreja';
+      const rec = { titulo: $('rcT').value.trim(), texto: $('rcX').value.trim(), publico: $('rcP').value,
         publicar_em: q.toISOString(), expira_em: v ? new Date(q.getTime() + v * 864e5).toISOString() : null };
-      const { error: er } = await sb.from('recados').insert(rec);
-      if (er) { $('rcErro').textContent = 'Não foi possível enviar: ' + er.message; return; }
-      alertaRapido(q.getTime() > Date.now() + 6e4 ? 'Recado agendado ✓' : 'Recado enviado ✓'); telaRecados();
+      if (unidades.length) rec.unidade_id = pubIg && $('rcU') ? $('rcU').value || null : null;
+      const { error: er } = ed ? await sb.from('recados').update(rec).eq('id', ed.id) : await sb.from('recados').insert({ ...rec, igreja_id: eu.igreja_id, autor_id: eu.id, autor_nome: eu.nome });
+      if (er) { $('rcErro').textContent = 'Não foi possível salvar: ' + er.message; return; }
+      alertaRapido(ed ? 'Recado atualizado ✓' : q.getTime() > Date.now() + 6e4 ? 'Recado agendado ✓' : 'Recado enviado ✓'); recEdit = null; telaRecados();
     };
+    box.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { recEdit = b.dataset.ed; telaRecados(); window.scrollTo(0, 0); });
     box.querySelectorAll('[data-vistos]').forEach(b => b.onclick = async () => {
       const { data: v, error: er } = await sb.rpc('recado_vistos', { p_recado: b.dataset.vistos }); const el = box.querySelector(`[data-vis="${b.dataset.vistos}"]`);
       if (er) { el.textContent = er.message; return; } const x = (v || [])[0] || { vistos: 0, total: 0, nomes: [] };
@@ -339,30 +433,43 @@
       const { error: er } = await sb.from('recados').delete().eq('id', b.dataset.apagar); if (er) return alert(er.message); telaRecados(); });
   }
 
-  // ---------- 📅 Agenda (permissão "agenda") ----------
+  // ---------- 📅 Agenda (permissão "agenda"): vários dias/horários, início e fim, por unidade ----------
   const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
   const LEMB = { 30: '30 min antes', 60: '1 hora antes', 120: '2 horas antes', 1440: '1 dia antes' };
+  let recEdit = null, agEdit = null;
+  const agHorarios = a => (a.horarios && a.horarios.length) ? a.horarios : a.dia_semana != null && a.hora ? [{ d: a.dia_semana, h: String(a.hora).slice(0, 5) }] : [];
   async function telaAgenda() {
     const box = $('agendaAdm');
-    const { data, error } = await sb.from('agenda').select('*').order('dia_semana').order('hora');
-    if (error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(error.message)}. Rode o arquivo supabase/14_comunicacao.sql.</p>`; return; }
-    box.innerHTML = `<h1>Agenda</h1><p class="mut">Cultos e programações aparecem no app. Com o lembrete ligado, os membros recebem o aviso no celular na hora marcada (depois de ativar as notificações).</p>
-      <form class="card" id="fAg"><div class="grade"><div><label for="agT">Nome</label><input id="agT" maxlength="120" required placeholder="Ex.: Culto da família"></div><div><label for="agL">Local</label><input id="agL" maxlength="160" placeholder="Ex.: Templo sede"></div></div>
-        <div class="grade"><div><label for="agR">Repetição</label><select id="agR"><option value="s">Toda semana</option><option value="u">Uma vez</option></select></div>
-          <div id="agDS"><label for="agD">Dia</label><select id="agD">${DIAS.map((d, i) => `<option value="${i}">${d}</option>`).join('')}</select></div>
-          <div id="agDU" class="oculto"><label for="agDt">Data</label><input id="agDt" type="date"></div>
-          <div><label for="agH">Hora</label><input id="agH" type="time" required value="19:30"></div>
-          <div><label for="agLm">Lembrete</label><select id="agLm"><option value="">Sem lembrete</option>${Object.entries(LEMB).map(([k, t]) => `<option value="${k}" ${k === '60' ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
-        <p class="erro" id="agErro"></p><button class="btn pri">Adicionar</button></form>
-      <div class="lista" style="margin-top:12px">${(data || []).map(a => `<div class="item" style="cursor:default${a.ativo ? '' : ';opacity:.55'}"><span style="flex:1"><b>${esc(a.titulo)}</b><br><span class="mut">${a.dia_semana != null ? 'Toda ' + DIAS[a.dia_semana].toLowerCase() : new Date(a.data + 'T12:00').toLocaleDateString('pt-BR')} · ${esc(String(a.hora).slice(0, 5))}${a.local ? ' · ' + esc(a.local) : ''}${a.lembrete_min ? ' · 🔔 ' + LEMB[a.lembrete_min] : ''}</span></span>
-        <button class="btn peq" data-on="${a.id}" data-v="${a.ativo ? 0 : 1}">${a.ativo ? 'Pausar' : 'Ativar'}</button><button class="btn peq" data-del="${a.id}">Excluir</button></div>`).join('') || '<p class="mut">Nada na agenda ainda.</p>'}</div>`;
-    $('agR').onchange = () => { const u = $('agR').value === 'u'; $('agDS').classList.toggle('oculto', u); $('agDU').classList.toggle('oculto', !u); };
+    const { data, error } = await sb.from('agenda').select('*').order('criado_em');
+    if (error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(error.message)}. Rode o arquivo supabase/20_unidades.sql.</p>`; return; }
+    const lista = data || [], ed = agEdit && lista.find(a => a.id === agEdit), unica = ed ? !!ed.data : false, hoje = hojeISO();
+    box.innerHTML = `<h1>Agenda</h1><p class="mut">Cultos e programações aparecem no app. Um mesmo culto pode ter vários dias e horários. Com o lembrete ligado, os membros recebem o aviso no celular antes de cada horário. Depois da data de fim, sai do app sozinho.</p>
+      <form class="card" id="fAg" ${ed ? 'style="border-color:var(--az)"' : ''}>${ed ? '<b>✏️ Editando</b>' : ''}<div class="grade"><div><label for="agT">Nome</label><input id="agT" maxlength="120" required placeholder="Ex.: Culto da família" value="${esc(ed ? ed.titulo : '')}"></div><div><label for="agL">Local</label><input id="agL" maxlength="160" placeholder="Ex.: Templo sede" value="${esc(ed ? ed.local : '')}"></div>${selUnid('agU', ed ? ed.unidade_id : '', true)}</div>
+        <div class="grade"><div><label for="agR">Repetição</label><select id="agR"><option value="s">Toda semana</option><option value="u" ${unica ? 'selected' : ''}>Uma vez só</option></select></div>
+          <div><label for="agLm">Lembrete no celular</label><select id="agLm"><option value="">Sem lembrete</option>${Object.entries(LEMB).map(([k, t]) => `<option value="${k}" ${(ed ? String(ed.lembrete_min) === k : k === '60') ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
+        <div id="agSem" class="${unica ? 'oculto' : ''}">${hzHtml('agHs', ed && !unica ? agHorarios(ed) : [{ d: 0, h: '19:00' }])}
+          <div class="grade"><div><label for="agI">Começa em</label><input id="agI" type="date" value="${ed ? ed.inicio || '' : hoje}"></div><div><label for="agF">Termina em (opcional)</label><input id="agF" type="date" value="${ed ? ed.fim || '' : ''}"></div></div></div>
+        <div id="agUni" class="grade ${unica ? '' : 'oculto'}"><div><label for="agDt">Data</label><input id="agDt" type="date" value="${ed && ed.data ? ed.data : ''}"></div><div><label for="agH">Hora</label><input id="agH" type="time" value="${ed && ed.hora ? String(ed.hora).slice(0, 5) : '19:30'}"></div></div>
+        <p class="erro" id="agErro"></p><div class="linha-acoes"><button class="btn pri">${ed ? 'Salvar alterações' : 'Adicionar'}</button>${ed ? '<button type="button" class="btn" id="agCanc">Cancelar</button>' : ''}</div></form>
+      <div class="lista" style="margin-top:12px">${lista.map(a => { const acabou = a.fim && a.fim < hoje;
+        return `<div class="item" style="cursor:default${a.ativo && !acabou ? '' : ';opacity:.55'}"><span style="flex:1"><b>${esc(a.titulo)}</b>${acabou ? ' <span class="pill">encerrado</span>' : ''}${unidades.length > 1 ? ` <span class="tag">${a.unidade_id ? esc(nomeUnid(a.unidade_id)) : 'Toda a igreja'}</span>` : ''}<br><span class="mut">${a.data ? new Date(a.data + 'T12:00').toLocaleDateString('pt-BR') + ' · ' + esc(String(a.hora).slice(0, 5)) : esc(hzTxt(agHorarios(a)))}${a.local ? ' · ' + esc(a.local) : ''}${a.lembrete_min ? ' · 🔔 ' + LEMB[a.lembrete_min] : ''}</span>${!a.data && (a.inicio || a.fim) ? `<br><span class="mut" style="font-size:13px">📆 ${esc(periodo(a.inicio, a.fim))}</span>` : ''}</span>
+        <button class="btn peq" data-ed="${a.id}">✏️ Editar</button><button class="btn peq" data-on="${a.id}" data-v="${a.ativo ? 0 : 1}">${a.ativo ? 'Pausar' : 'Ativar'}</button><button class="btn peq" data-del="${a.id}">Excluir</button></div>`; }).join('') || '<p class="mut">Nada na agenda ainda.</p>'}</div>`;
+    hzLigar('agHs');
+    $('agR').onchange = () => { const u = $('agR').value === 'u'; $('agSem').classList.toggle('oculto', u); $('agUni').classList.toggle('oculto', !u); };
+    if ($('agCanc')) $('agCanc').onclick = () => { agEdit = null; telaAgenda(); };
     $('fAg').onsubmit = async e => {
-      e.preventDefault(); const u = $('agR').value === 'u';
-      if (u && !$('agDt').value) { $('agErro').textContent = 'Escolha a data.'; return; }
-      const { error: er } = await sb.from('agenda').insert({ igreja_id: eu.igreja_id, titulo: $('agT').value.trim(), local: $('agL').value.trim(), dia_semana: u ? null : +$('agD').value, data: u ? $('agDt').value : null, hora: $('agH').value, lembrete_min: +$('agLm').value || null });
-      if (er) { $('agErro').textContent = er.message; return; } alertaRapido('Adicionado ✓'); telaAgenda();
+      e.preventDefault(); const u = $('agR').value === 'u', err = t => ($('agErro').textContent = t);
+      const reg = { titulo: $('agT').value.trim(), local: $('agL').value.trim(), lembrete_min: +$('agLm').value || null, unidade_id: $('agU') ? $('agU').value || null : null, ultimo_aviso: null };
+      if (u) { if (!$('agDt').value || !$('agH').value) return err('Escolha a data e a hora.'); Object.assign(reg, { data: $('agDt').value, hora: $('agH').value, horarios: [], dia_semana: null, inicio: null, fim: null }); }
+      else { const hs = hzLer('agHs'); if (!hs.length) return err('Informe pelo menos um dia e horário.');
+        if ($('agF').value && $('agI').value && $('agF').value < $('agI').value) return err('A data de fim precisa ser depois do início.');
+        Object.assign(reg, { horarios: hs, data: null, dia_semana: hs[0].d, hora: hs[0].h, inicio: $('agI').value || null, fim: $('agF').value || null }); }
+      delete reg.ultimo_aviso;
+      const { error: er } = ed ? await sb.from('agenda').update(reg).eq('id', ed.id) : await sb.from('agenda').insert({ ...reg, igreja_id: eu.igreja_id });
+      if (er) return err(/horarios|inicio|unidade/.test(er.message) ? 'Rode o arquivo supabase/20_unidades.sql no Supabase.' : er.message);
+      alertaRapido(ed ? 'Agenda atualizada ✓' : 'Adicionado ✓'); agEdit = null; telaAgenda();
     };
+    box.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { agEdit = b.dataset.ed; telaAgenda(); window.scrollTo(0, 0); });
     box.querySelectorAll('[data-on]').forEach(b => b.onclick = async () => { const { error: er } = await sb.from('agenda').update({ ativo: b.dataset.v === '1' }).eq('id', b.dataset.on); if (er) return alert(er.message); telaAgenda(); });
     box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('Excluir da agenda?')) return; const { error: er } = await sb.from('agenda').delete().eq('id', b.dataset.del); if (er) return alert(er.message); telaAgenda(); });
   }
@@ -373,13 +480,19 @@
     const { data, error } = await sb.from('pedidos_oracao').select('*').order('criado_em', { ascending: false }).limit(200);
     if (error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(error.message)}. Rode o arquivo supabase/14_comunicacao.sql.</p>`; return; }
     const st = { pendente: '<span class="pill pend">novo</span>', publicado: '<span class="pill ok">no mural</span>', oculto: '<span class="pill">oculto</span>', respondido: '<span class="pill ok">🙌 respondido</span>' };
-    box.innerHTML = `<h1>Pedidos de oração</h1><p class="mut">Pedidos <b>privados</b> ficam só com quem cuida da oração. Os pedidos para o <b>mural</b> só aparecem para a igreja depois que você publica.</p>
+    box.innerHTML = `<h1>Pedidos de oração</h1><p class="mut">Pedidos <b>privados</b> ficam só com quem cuida da oração. Os pedidos para o <b>mural</b> só aparecem para a igreja depois que você publica. Use ✏️ para tirar algum detalhe pessoal antes de publicar.</p>
       <div class="lista">${(data || []).map(p => `<div class="item" style="cursor:default;align-items:flex-start"><span style="flex:1"><b>${p.anonimo ? 'Anônimo' : esc(p.nome)}</b> ${p.privado ? '<span class="pill">🔒 privado</span>' : '<span class="pill">mural</span>'} ${st[p.status] || ''}<br><span class="mut">${esc(dataHora(p.criado_em))} · 🙏 ${p.orando} orando</span><br><span style="white-space:pre-wrap">${esc(p.texto)}</span>${p.resposta ? `<br><span class="mut">🙌 ${esc(p.resposta)}</span>` : ''}</span>
         <span class="linha-acoes" style="flex-direction:column">${!p.privado && p.status !== 'publicado' ? `<button class="btn peq pri" data-st="${p.id}" data-v="publicado">Publicar</button>` : ''}${p.status === 'publicado' ? `<button class="btn peq" data-st="${p.id}" data-v="oculto">Ocultar</button>` : ''}
-        ${p.status !== 'respondido' ? `<button class="btn peq" data-resp="${p.id}">🙌 Respondido</button>` : ''}<button class="btn peq" data-del="${p.id}">Apagar</button></span></div>`).join('') || '<p class="mut">Nenhum pedido ainda.</p>'}</div>`;
+        ${p.status !== 'respondido' ? `<button class="btn peq" data-resp="${p.id}">🙌 Respondido</button>` : ''}<button class="btn peq" data-ed="${p.id}">✏️ Editar</button><button class="btn peq" data-del="${p.id}">Apagar</button></span></div>`).join('') || '<p class="mut">Nenhum pedido ainda.</p>'}</div>`;
     const upd = async (id, v) => { const { error: er } = await sb.from('pedidos_oracao').update(v).eq('id', id); if (er) return alert(er.message); telaOracao(); };
     box.querySelectorAll('[data-st]').forEach(b => b.onclick = () => upd(b.dataset.st, { status: b.dataset.v }));
     box.querySelectorAll('[data-resp]').forEach(b => b.onclick = () => { const t = prompt('Como Deus respondeu? (opcional, aparece junto do pedido)'); if (t === null) return; upd(b.dataset.resp, { status: 'respondido', resposta: t.trim().slice(0, 1500) }); });
+    box.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { const p = data.find(x => x.id === b.dataset.ed);
+      abrirModal(`<h2 style="margin-top:0">✏️ Pedido de oração</h2><label for="poT">Pedido</label><textarea id="poT" maxlength="2000" style="min-height:120px">${esc(p.texto)}</textarea>
+        <label for="poR">Resposta (opcional)</label><textarea id="poR" maxlength="1500" style="min-height:60px">${esc(p.resposta || '')}</textarea>
+        <p class="erro" id="poErro"></p><div class="linha-acoes"><button class="btn pri" id="poSalvar">Salvar</button><button class="btn" data-fechar>Cancelar</button></div>`);
+      $('poSalvar').onclick = async () => { const { error: er } = await sb.from('pedidos_oracao').update({ texto: $('poT').value.trim(), resposta: $('poR').value.trim() }).eq('id', p.id);
+        if (er) return ($('poErro').textContent = er.message); fecharModal(); telaOracao(); }; });
     box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('Apagar este pedido?')) return; const { error: er } = await sb.from('pedidos_oracao').delete().eq('id', b.dataset.del); if (er) return alert(er.message); telaOracao(); });
   }
 
@@ -389,11 +502,16 @@
     const { data, error } = await sb.from('testemunhos').select('*').order('criado_em', { ascending: false }).limit(200);
     if (error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(error.message)}. Rode o arquivo supabase/14_comunicacao.sql.</p>`; return; }
     const st = { pendente: '<span class="pill pend">aguardando</span>', publicado: '<span class="pill ok">publicado</span>', recusado: '<span class="pill">não publicado</span>' };
-    box.innerHTML = `<h1>Testemunhos</h1><p class="mut">Os membros enviam pelo app. Só aparecem para a igreja depois que você publica.</p>
+    box.innerHTML = `<h1>Testemunhos</h1><p class="mut">Os membros enviam pelo app. Só aparecem para a igreja depois que você publica. Use ✏️ para corrigir o texto.</p>
       <div class="lista">${(data || []).map(t => `<div class="item" style="cursor:default;align-items:flex-start"><span style="flex:1"><b>${esc(t.titulo)}</b> ${st[t.status]}<br><span class="mut">${esc(t.nome)} · ${esc(dataHora(t.criado_em))}</span><br><span style="white-space:pre-wrap">${esc(t.texto)}</span></span>
-        <span class="linha-acoes" style="flex-direction:column">${t.status !== 'publicado' ? `<button class="btn peq pri" data-st="${t.id}" data-v="publicado">Publicar</button>` : `<button class="btn peq" data-st="${t.id}" data-v="recusado">Tirar do ar</button>`}${t.status === 'pendente' ? `<button class="btn peq" data-st="${t.id}" data-v="recusado">Não publicar</button>` : ''}<button class="btn peq" data-del="${t.id}">Apagar</button></span></div>`).join('') || '<p class="mut">Nenhum testemunho ainda.</p>'}</div>`;
+        <span class="linha-acoes" style="flex-direction:column">${t.status !== 'publicado' ? `<button class="btn peq pri" data-st="${t.id}" data-v="publicado">Publicar</button>` : `<button class="btn peq" data-st="${t.id}" data-v="recusado">Tirar do ar</button>`}${t.status === 'pendente' ? `<button class="btn peq" data-st="${t.id}" data-v="recusado">Não publicar</button>` : ''}<button class="btn peq" data-ed="${t.id}">✏️ Editar</button><button class="btn peq" data-del="${t.id}">Apagar</button></span></div>`).join('') || '<p class="mut">Nenhum testemunho ainda.</p>'}</div>`;
     box.querySelectorAll('[data-st]').forEach(b => b.onclick = async () => { const v = b.dataset.v;
       const { error: er } = await sb.from('testemunhos').update({ status: v, publicado_em: v === 'publicado' ? new Date().toISOString() : null }).eq('id', b.dataset.st); if (er) return alert(er.message); telaTestemunhos(); });
+    box.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { const t = data.find(x => x.id === b.dataset.ed);
+      abrirModal(`<h2 style="margin-top:0">✏️ Testemunho</h2><label for="teT">Título</label><input id="teT" maxlength="120" value="${esc(t.titulo)}"><label for="teX">Texto</label><textarea id="teX" maxlength="4000" style="min-height:160px">${esc(t.texto)}</textarea>
+        <p class="erro" id="teErro"></p><div class="linha-acoes"><button class="btn pri" id="teSalvar">Salvar</button><button class="btn" data-fechar>Cancelar</button></div>`);
+      $('teSalvar').onclick = async () => { const { error: er } = await sb.from('testemunhos').update({ titulo: $('teT').value.trim(), texto: $('teX').value.trim() }).eq('id', t.id);
+        if (er) return ($('teErro').textContent = /check|between/.test(er.message) ? 'Título com 2 a 120 letras e texto com pelo menos 10.' : er.message); fecharModal(); telaTestemunhos(); }; });
     box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('Apagar este testemunho?')) return; const { error: er } = await sb.from('testemunhos').delete().eq('id', b.dataset.del); if (er) return alert(er.message); telaTestemunhos(); });
   }
 
@@ -401,22 +519,22 @@
   let celSel = null;
   async function telaCelulas() {
     const box = $('celulasAdm');
-    const [cR, pR, eR] = await Promise.all([sb.from('celulas').select('*').order('nome'), sb.rpc('membros_para_celula'), sb.from('celula_encontros').select('celula_id,data,presentes,visitantes').gte('data', new Date(Date.now() - 70 * 864e5).toISOString().slice(0, 10)).order('data', { ascending: false })]);
+    const [cR, pR, eR] = await Promise.all([sb.from('celulas').select('*').order('nome'), sb.rpc('membros_para_celula'), sb.from('celula_encontros').select('id,celula_id,data,presentes,visitantes').gte('data', new Date(Date.now() - 70 * 864e5).toISOString().slice(0, 10)).order('data', { ascending: false })]);
     if (cR.error) { box.innerHTML = `<p class="erro">Não foi possível carregar: ${esc(cR.error.message)}. Rode o arquivo supabase/19_lideranca.sql no Supabase (ele também refaz as permissões das células).</p>`; return; }
     const todas = cR.data || [], pessoas = pR.data || [], encs = eR.data || [];
     const cels = pode('celulas') ? todas : todas.filter(c => c.lider_id === eu.id);
     const nomeDe = id => (pessoas.find(p => p.id === id) || {}).nome || '—';
-    const lideres = pessoas.filter(p => p.papel === 'lider' || p.papel === 'admin');
+    const lideres = pode('celulas') ? pessoas : pessoas.filter(p => p.papel === 'lider' || p.papel === 'admin');
     if (celSel && !cels.some(c => c.id === celSel)) celSel = null;
     const resumo = c => { const es = encs.filter(e => e.celula_id === c.id), mem = pessoas.filter(p => p.celula_id === c.id), ult4 = es.slice(0, 4);
       const media = ult4.length && mem.length ? Math.round(ult4.reduce((a, e) => a + e.presentes.length, 0) / ult4.length / mem.length * 100) : null;
       return { es, mem, media, vis: es.reduce((a, e) => a + (e.visitantes || []).length, 0) }; };
     const formCel = c => `<form class="card" id="fCel" style="margin-top:12px"><h3 style="margin-top:0">${c ? 'Editar célula' : 'Nova célula'}</h3>
       <div class="grade"><div><label for="ceN">Nome</label><input id="ceN" maxlength="80" required value="${esc(c ? c.nome : '')}" placeholder="Ex.: Célula Vida"></div>
-      <div><label for="ceL">Líder</label><select id="ceL" ${pode('celulas') ? '' : 'disabled'}><option value="">— escolher —</option>${lideres.map(p => `<option value="${p.id}" ${c && c.lider_id === p.id ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></div></div>
+      <div><label for="ceL">Líder</label><select id="ceL" ${pode('celulas') ? '' : 'disabled'}><option value="">— escolher —</option>${lideres.map(p => `<option value="${p.id}" ${c && c.lider_id === p.id ? 'selected' : ''}>${esc(p.nome)}${p.papel === 'membro' ? ' (vira líder)' : ''}</option>`).join('')}</select></div>${selUnid('ceU', c ? c.unidade_id : unidGestor() || (unidades.find(u => u.sede) || {}).id, false)}</div>
       <div class="grade"><div><label for="ceA">Anfitrião (casa de quem)</label><input id="ceA" maxlength="80" value="${esc(c ? c.anfitriao : '')}"></div><div><label for="ceE">Endereço</label><input id="ceE" maxlength="200" value="${esc(c ? c.endereco : '')}"></div></div>
-      <div class="grade"><div><label for="ceD">Dia</label><select id="ceD"><option value="">—</option>${DIAS.map((d, i) => `<option value="${i}" ${c && c.dia_semana === i ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
-        <div><label for="ceH">Hora</label><input id="ceH" type="time" value="${esc(c && c.hora ? String(c.hora).slice(0, 5) : '20:00')}"></div>
+      ${hzHtml('ceHs', c ? ((c.horarios && c.horarios.length) ? c.horarios : c.dia_semana != null && c.hora ? [{ d: c.dia_semana, h: String(c.hora).slice(0, 5) }] : []) : [{ d: 3, h: '20:00' }], 'Dias e horários da reunião')}
+      <div class="grade"><div><label for="ceI">Começou em (opcional)</label><input id="ceI" type="date" value="${esc(c ? c.inicio || '' : '')}"></div><div><label for="ceF">Termina em (opcional)</label><input id="ceF" type="date" value="${esc(c ? c.fim || '' : '')}"></div>
         <div><label for="ceLm">Lembrete no celular</label><select id="ceLm"><option value="">Sem lembrete</option>${Object.entries(LEMB).map(([k, t]) => `<option value="${k}" ${(c ? String(c.lembrete_min) === k : k === '60') ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
       <label for="ceS">Estudo da semana</label><select id="ceS"><option value="">— nenhum —</option>${(C.trilhas || []).map(t => `<optgroup label="${esc(t.titulo)}">${t.paginas.map(sl => `<option value="${esc(sl)}" ${c && c.estudo_slug === sl ? 'selected' : ''}>${esc(C.paginas[sl].titulo)}</option>`).join('')}</optgroup>`).join('')}</select>
       <p class="erro" id="ceErro"></p><div class="linha-acoes"><button class="btn pri">Salvar</button>${c ? '<button type="button" class="btn" id="ceCanc">Fechar</button>' : ''}${c && pode('celulas') ? '<button type="button" class="btn" id="ceDel">Excluir célula</button>' : ''}</div></form>`;
@@ -437,10 +555,10 @@
             return `<div class="item" style="cursor:default"><span class="mini-foto" ${m.foto ? `data-foto="${esc(m.foto)}"` : ''}></span><span style="flex:1"><b>${esc(m.nome)}</b>${m.id === c.lider_id ? ' <span class="tag">líder</span>' : ''}${m.ativado ? '' : ' <span class="pill pend">convite pendente</span>'}<br><span class="mut">presença ${pct == null ? '—' : pct + '%'} · ${ult ? 'última vez ' + quando(ult.data + 'T12:00') : 'ainda sem presença'}</span></span>
               ${m.telefone && m.id !== eu.id ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(m.telefone, `Oi, ${m.nome.split(' ')[0]}! `))}">WhatsApp</a>` : ''}${m.id !== c.lider_id ? `<button class="btn peq" data-tirar="${m.id}">Retirar</button>` : ''}</div>`; }).join('')}</div>` : '<p class="mut">Ninguém nesta célula ainda. Toque em "+ Adicionar membro".</p>'}</section>
         <section class="card" style="margin-top:12px"><h3 style="margin-top:0">📋 Encontros</h3><p class="mut" style="font-size:13px">O líder registra a presença pelo app, no "Modo condução", em 1 minuto.</p>
-          ${r.es.length ? `<div class="lista">${r.es.map(e => `<div class="item" style="cursor:default"><span class="dot">${new Date(e.data + 'T12:00').getDate()}</span><span style="flex:1"><b>${new Date(e.data + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' })}</b><br><span class="mut">${e.presentes.length} presentes${(e.visitantes || []).length ? ' · ' + e.visitantes.length + ' visitante(s): ' + e.visitantes.map(v => esc(v.nome)).join(', ') : ''}</span></span></div>`).join('')}</div>` : '<p class="mut">Nenhum encontro registrado ainda.</p>'}</section>
+          ${r.es.length ? `<div class="lista">${r.es.map(e => `<div class="item" style="cursor:default"><span class="dot">${new Date(e.data + 'T12:00').getDate()}</span><span style="flex:1"><b>${new Date(e.data + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' })}</b><br><span class="mut">${e.presentes.length} presentes${(e.visitantes || []).length ? ' · ' + e.visitantes.length + ' visitante(s): ' + e.visitantes.map(v => esc(v.nome)).join(', ') : ''}</span></span><button class="btn peq" data-encd="${e.data}">✏️ Editar presença</button></div>`).join('')}</div>` : '<p class="mut">Nenhum encontro registrado ainda.</p>'}</section>
         ${formCel(c)}`;
     } else {
-      corpo = `${cels.length ? `<div class="lista">${cels.map(x => { const r = resumo(x); return `<button class="item" data-cel="${x.id}"><span class="dot">🏠</span><span style="flex:1;text-align:left"><b>${esc(x.nome)}</b>${x.ativo ? '' : ' <span class="pill">pausada</span>'}<br><span class="mut">Líder: ${esc(nomeDe(x.lider_id))} · ${x.dia_semana != null ? DIAS[x.dia_semana] : 'dia a definir'}${x.hora ? ' ' + String(x.hora).slice(0, 5) : ''} · ${r.mem.length} membros · presença ${r.media == null ? '—' : r.media + '%'}</span></span><span aria-hidden="true">→</span></button>`; }).join('')}</div>`
+      corpo = `${cels.length ? `<div class="lista">${cels.map(x => { const r = resumo(x); return `<button class="item" data-cel="${x.id}"><span class="dot">🏠</span><span style="flex:1;text-align:left"><b>${esc(x.nome)}</b>${x.ativo ? '' : ' <span class="pill">pausada</span>'}<br><span class="mut">Líder: ${esc(nomeDe(x.lider_id))} · ${(x.horarios || []).length ? esc(hzTxt(x.horarios)) : x.dia_semana != null ? DIAS[x.dia_semana] + (x.hora ? ' ' + String(x.hora).slice(0, 5) : '') : 'dia a definir'}${unidades.length > 1 ? ' · ' + esc(nomeUnid(x.unidade_id)) : ''} · ${r.mem.length} membros · presença ${r.media == null ? '—' : r.media + '%'}</span></span><span aria-hidden="true">→</span></button>`; }).join('')}</div>`
         : `<p class="mut">${pode('celulas') ? 'Nenhuma célula cadastrada ainda.' : 'Você ainda não é líder de uma célula. O administrador cadastra as células e define o líder.'}</p>`}
         ${pode('celulas') ? formCel(null) : ''}`;
     }
@@ -455,16 +573,37 @@
       const { error } = await sb.rpc('celula_definir_membro', { p_membro: b.dataset.tirar, p_celula: null });
       if (error) return alert(error.message); alertaRapido('Retirado da célula ✓'); telaCelulas();
     });
+    hzLigar('ceHs');
+    box.querySelectorAll('[data-encd]').forEach(b => b.onclick = () => editarEncontroCel(c, resumo(c).mem, encs.find(e => e.celula_id === c.id && e.data === b.dataset.encd)));
     $('fCel') && ($('fCel').onsubmit = async ev => {
       ev.preventDefault();
-      const dados = { nome: $('ceN').value.trim(), anfitriao: $('ceA').value.trim(), endereco: $('ceE').value.trim(), dia_semana: $('ceD').value === '' ? null : +$('ceD').value,
-        hora: $('ceH').value || null, lembrete_min: +$('ceLm').value || null, estudo_slug: $('ceS').value || null };
-      if (pode('celulas')) dados.lider_id = $('ceL').value || null;
+      const hs = hzLer('ceHs');
+      if ($('ceF').value && $('ceI').value && $('ceF').value < $('ceI').value) { $('ceErro').textContent = 'A data de fim precisa ser depois do início.'; return; }
+      const dados = { nome: $('ceN').value.trim(), anfitriao: $('ceA').value.trim(), endereco: $('ceE').value.trim(), horarios: hs, dia_semana: hs.length ? hs[0].d : null,
+        hora: hs.length ? hs[0].h : null, inicio: $('ceI').value || null, fim: $('ceF').value || null, lembrete_min: +$('ceLm').value || null, estudo_slug: $('ceS').value || null };
+      if (pode('celulas')) { dados.lider_id = $('ceL').value || null; if ($('ceU') && $('ceU').value) dados.unidade_id = $('ceU').value; }
+      const novoLider = dados.lider_id && dados.lider_id !== (c && c.lider_id) && (pessoas.find(p => p.id === dados.lider_id) || {}).papel === 'membro';
+      if (novoLider && !confirm(`${(pessoas.find(p => p.id === dados.lider_id) || {}).nome} passa a ser LÍDER e ganha a Área do líder. Confirmar?`)) return;
       const r = c ? await sb.from('celulas').update(dados).eq('id', c.id) : await sb.from('celulas').insert({ ...dados, igreja_id: eu.igreja_id });
-      if (r.error) { $('ceErro').textContent = r.error.message; return; } alertaRapido('Célula salva ✓'); telaCelulas();
+      if (r.error) { $('ceErro').textContent = /horarios|inicio|unidade/.test(r.error.message) ? 'Rode o arquivo supabase/20_unidades.sql no Supabase.' : r.error.message; return; }
+      if (novoLider) await carregarMembros(); alertaRapido('Célula salva ✓'); telaCelulas();
     });
     if ($('ceDel')) $('ceDel').onclick = async () => { if (!confirm('Excluir esta célula? Os membros continuam cadastrados, só saem da célula.')) return;
       const { error } = await sb.from('celulas').delete().eq('id', c.id); if (error) return alert(error.message); celSel = null; telaCelulas(); };
+  }
+
+  function editarEncontroCel(c, mem, e) {
+    if (!e) return;
+    abrirModal(`<h2 style="margin-top:0">✏️ Presença · ${new Date(e.data + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' })}</h2>
+      <div class="perms">${mem.map(m => `<label class="perm"><input type="checkbox" value="${m.id}" ${e.presentes.includes(m.id) ? 'checked' : ''}><span><b>${esc(m.nome)}</b></span></label>`).join('')}</div>
+      <label for="evV" style="margin-top:10px">Visitantes (um por linha: nome, WhatsApp)</label><textarea id="evV" style="min-height:70px">${esc((e.visitantes || []).map(v => v.nome + (v.telefone ? ', ' + v.telefone : '')).join('\n'))}</textarea>
+      <p class="erro" id="evErro"></p><div class="linha-acoes"><button class="btn pri" id="evSalvar">Salvar</button><button class="btn" data-fechar>Cancelar</button></div>`);
+    $('evSalvar').onclick = async () => {
+      const presentes = [...document.querySelectorAll('#modalCorpo .perm input:checked')].map(x => x.value);
+      const visitantes = $('evV').value.split('\n').map(l => l.trim()).filter(Boolean).slice(0, 50).map(l => { const [n, t] = l.split(','); return { nome: n.trim().slice(0, 80), telefone: (t || '').replace(/\D/g, '').slice(0, 13) }; });
+      const { error } = await sb.from('celula_encontros').update({ presentes, visitantes }).eq('id', e.id);
+      if (error) return ($('evErro').textContent = error.message); fecharModal(); alertaRapido('Presença atualizada ✓'); telaCelulas();
+    };
   }
 
   // ---------- 🤝 Discipulado 1 a 1 ----------
@@ -598,22 +737,23 @@
   async function init() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) { location.href = 'index.html'; return; }
-    let { data: m, error: eM } = await sb.from('membros').select('id,igreja_id,nome,papel,permissoes').eq('user_id', session.user.id).maybeSingle();
+    let { data: m, error: eM } = await sb.from('membros').select('id,igreja_id,nome,papel,permissoes,gestor_unidade').eq('user_id', session.user.id).maybeSingle();
+    if (eM) ({ data: m, error: eM } = await sb.from('membros').select('id,igreja_id,nome,papel,permissoes').eq('user_id', session.user.id).maybeSingle());
     if (eM) ({ data: m } = await sb.from('membros').select('id,igreja_id,nome,papel').eq('user_id', session.user.id).maybeSingle());
     souAdmin = !!m && m.papel === 'admin'; perms = new Set(m && m.papel === 'lider' ? m.permissoes || [] : []);
-    if (m) { const { data: ig } = await sb.from('igrejas').select('*').eq('id', m.igreja_id).maybeSingle(); if (ig) { nomeIgreja = ig.nome; if (ig.cor) BS.aplicarCorIgreja(ig.cor); if (ig.vinculo_modo) igrejaModo = ig.vinculo_modo; }
+    if (m) { const { data: ig } = await sb.from('igrejas').select('*').eq('id', m.igreja_id).maybeSingle(); if (ig) { nomeIgreja = ig.nome; if (ig.cor) BS.aplicarCorIgreja(ig.cor); if (ig.vinculo_modo) igrejaModo = ig.vinculo_modo; recursosOff = ig.recursos_off || []; }
     if (m && m.papel !== 'admin') { document.title = 'Área do líder · Bíblia Sagrada'; const sub = document.querySelector('.marca-sub'); if (sub) sub.textContent = 'Área do líder'; } }
     if (m && m.papel === 'lider') {
       eu = m;
       try { C = await carregarConteudo(); } catch (e) { C = { paginas: {}, plano: { semanas: [] } }; }
-      await Promise.all([carregarMembros(), carregarModelos()]); render(); return;
+      await Promise.all([carregarMembros(), carregarModelos(), carregarUnidades()]); render(); return;
     }
     if (!m || m.papel !== 'admin') { app.innerHTML = '<div class="card"><h2>Acesso restrito</h2><p>Esta área é para administradores e líderes.</p><p><a href="index.html">Voltar ao estudo</a></p></div>'; return; }
     eu = m;
     const { data: sa } = await sb.from('superadmins').select('user_id').eq('user_id', session.user.id).maybeSingle();
     souSuper = !!sa;
     try { C = await carregarConteudo(); } catch (e) { C = { paginas: {}, plano: { semanas: [] } }; }
-    await Promise.all([carregarMembros(), carregarModelos()]);
+    await Promise.all([carregarMembros(), carregarModelos(), carregarUnidades()]);
     render();
   }
 
@@ -631,14 +771,15 @@
   const totSem = () => C.plano.semanas.length;
   const parado = r => r.ativado && (diasDesde(r.ultima_atividade || r.ultimo_acesso) ?? 999) >= 7;
 
-  const pode = k => souAdmin || perms.has(k);
+  let recursosOff = [];
+  const pode = k => !recursosOff.includes(k) && (souAdmin || perms.has(k));
   function abas() {
     const bt = (k, t) => `<button class="btn ${aba === k ? 'pri' : ''}" data-aba="${k}">${t}</button>`;
     return `<div class="linha-acoes" style="margin-bottom:8px">
-      ${bt('inicio', '🏠 Início')}${bt('membros', souAdmin || perms.has('membros') ? '👥 Membros' : '👥 Meus liderados')}${bt('recados', '📣 Recados')}${bt('celulas', '🏠 Células')}${bt('discipulado', '🤝 Discipulado')}${bt('integracao', '🌱 Integração')}
+      ${bt('inicio', '🏠 Início')}${bt('membros', souAdmin || perms.has('membros') ? '👥 Membros' : '👥 Meus liderados')}${bt('recados', '📣 Recados')}${recursosOff.includes('celulas') ? '' : bt('celulas', '🏠 Células')}${recursosOff.includes('discipulado') ? '' : bt('discipulado', '🤝 Discipulado')}${recursosOff.includes('integracao') ? '' : bt('integracao', '🌱 Integração')}
       ${pode('agenda') ? bt('agenda', '📅 Agenda') : ''}${pode('oracao') ? bt('oracao', '🙏 Oração') : ''}${pode('testemunhos') ? bt('testemunhos', '✨ Testemunhos') : ''}
       ${souAdmin ? bt('igreja', '⛪ Igreja') + bt('planos', '📖 Planos') : ''}
-      ${souSuper ? bt('igrejas', '🏢 Igrejas') + bt('planosApp', '📱 Planos do app') + bt('conteudo', '📚 Conteúdo') : ''}</div>`;
+      ${souAdmin ? bt('saude', '🩺 Saúde') : ''}${souSuper ? bt('erros', '🚨 Erros') + bt('igrejas', '🏢 Igrejas') + bt('planosApp', '📱 Planos do app') + bt('conteudo', '📚 Conteúdo') : ''}</div>`;
   }
   function ligarAbas() {
     app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; history.replaceState(null, '', 'admin.html' + (aba === 'inicio' ? '' : '?aba=' + aba)); render(); });
@@ -658,6 +799,8 @@
     if (aba === 'oracao') return tela('oracaoAdm', telaOracao);
     if (aba === 'testemunhos') return tela('testAdm', telaTestemunhos);
     if (aba === 'igreja') { igEdit = null; app.innerHTML = abas() + '<div id="igrejaAdm"></div>'; ligarAbas(); telaIgreja(); return; }
+    if (aba === 'saude' && souAdmin) { app.innerHTML = abas() + '<div id="errosAdm"></div>'; ligarAbas(); telaErros(false); return; }
+    if (aba === 'erros' && souSuper) { app.innerHTML = abas() + '<div id="errosAdm"></div>'; ligarAbas(); telaErros(true); return; }
     if (aba === 'igrejas' && souSuper) { app.innerHTML = abas() + '<div id="igrejasAdm"></div>'; ligarAbas(); telaIgrejas(); return; }
     if (aba === 'planosApp' && souSuper) { app.innerHTML = abas() + '<div id="planosApp"></div>'; ligarAbas(); telaPlanosApp(); return; }
     if (aba === 'conteudo' && souSuper) {
@@ -685,6 +828,7 @@
       <div class="grade" style="margin-bottom:10px">
         <input id="fq" type="search" placeholder="Buscar por nome ou telefone" value="${esc(filtro.q)}">
         ${(() => { const cs = [...new Map(membros.filter(r => r.celula_id).map(r => [r.celula_id, r.celula_nome])).entries()].sort((a, b) => String(a[1]).localeCompare(b[1])); return cs.length ? `<select id="fc"><option value="">Todas as células</option><option value="-" ${filtro.cel === '-' ? 'selected' : ''}>Sem célula</option>${cs.map(([id, n]) => `<option value="${id}" ${filtro.cel === id ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''; })()}
+        ${multiUnid() && !unidGestor() ? `<select id="fu"><option value="">Todas as unidades</option>${unidades.map(u => `<option value="${u.id}" ${filtro.uni === u.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select>` : ''}
         <select id="ft">
           ${[['todos', 'Todos'], ['ativos', 'Ativos'], ['pendentes', 'Aguardando 1º acesso'], ['parados', 'Parados há 7+ dias']].map(([v, t]) => `<option value="${v}" ${filtro.tipo === v ? 'selected' : ''}>${t}</option>`).join('')}
         </select>
@@ -699,6 +843,7 @@
     ligarAbas();
     $('btAdd').onclick = () => adicionarMembro({ depois: async () => { await carregarMembros(); render(); } });
     if ($('fc')) $('fc').onchange = e => { filtro.cel = e.target.value; tabela(); };
+    if ($('fu')) $('fu').onchange = e => { filtro.uni = e.target.value; tabela(); };
     $('fq').oninput = e => { filtro.q = e.target.value; tabela(); };
     $('ft').onchange = e => { filtro.tipo = e.target.value; tabela(); };
     if ($('btNovoModelo')) { $('btNovoModelo').onclick = () => editarModelo(null); $('btPadrao').onclick = restaurarModelos; $('btPadraoAniv').onclick = restaurarAniv; listaModelos(); }
@@ -713,6 +858,7 @@
       if (filtro.tipo === 'pendentes' && r.ativado) return false;
       if (filtro.tipo === 'parados' && !parado(r)) return false;
       if (filtro.cel && (filtro.cel === '-' ? r.celula_id : r.celula_id !== filtro.cel)) return false;
+      if (filtro.uni && r.unidade_id !== filtro.uni) return false;
       return !qt || r.nome.toLowerCase().includes(qt) || (q && r.telefone.includes(q));
     });
     if (!rows.length) { $('tabela').innerHTML = '<p class="mut">Nenhum membro encontrado.</p>'; return; }
@@ -721,7 +867,7 @@
         const sit = !r.ativado ? '<span class="pill pend">Aguardando 1º acesso</span>' : parado(r) ? '<span class="pill parado">Parado</span>' : '<span class="pill ok">Ativo</span>';
         const pp = totPag() ? Math.round(r.topicos_lidos * 100 / totPag()) : 0;
         return `<tr>
-          <td data-l="Nome">${r.foto ? `<span class="mini-foto" data-foto="${esc(r.foto)}"></span>` : ''}<b>${esc(r.nome)}</b>${r.papel !== 'membro' ? ` <span class="tag">${esc(r.papel)}</span>` : ''}${r.celula_nome || (r.lider_nome && (souAdmin || perms.has('membros'))) ? `<br><span class="mut" style="font-size:12px">${r.celula_nome ? '🏠 ' + esc(r.celula_nome) : ''}${r.celula_nome && r.lider_nome && (souAdmin || perms.has('membros')) ? ' · ' : ''}${r.lider_nome && (souAdmin || perms.has('membros')) ? 'líder: ' + esc(r.lider_nome) : ''}</span>` : ''}${r.cadastrado_por_nome && (souAdmin || perms.has('membros')) ? `<br><span class="mut" style="font-size:12px">cadastrado por ${esc(r.cadastrado_por_nome)}</span>` : ''}${r.papel === 'lider' && (r.permissoes || []).length ? `<br><span class="mut" style="font-size:12px">pode: ${(r.permissoes || []).map(nomeModulo).map(esc).join(', ')}</span>` : ''}<br><span class="mut">${esc(telefoneFormatado(r.telefone))}</span></td>
+          <td data-l="Nome">${r.foto ? `<span class="mini-foto" data-foto="${esc(r.foto)}"></span>` : ''}<b>${esc(r.nome)}</b>${r.papel !== 'membro' ? ` <span class="tag">${esc(r.papel)}</span>` : ''}${r.celula_nome || (multiUnid() && r.unidade_nome) || (r.lider_nome && (souAdmin || perms.has('membros'))) ? `<br><span class="mut" style="font-size:12px">${multiUnid() && r.unidade_nome ? '⛪ ' + esc(r.unidade_nome) + (r.celula_nome ? ' · ' : '') : ''}${r.celula_nome ? '🏠 ' + esc(r.celula_nome) : ''}${r.celula_nome && r.lider_nome && (souAdmin || perms.has('membros')) ? ' · ' : ''}${r.lider_nome && (souAdmin || perms.has('membros')) ? 'líder: ' + esc(r.lider_nome) : ''}</span>` : ''}${r.cadastrado_por_nome && (souAdmin || perms.has('membros')) ? `<br><span class="mut" style="font-size:12px">cadastrado por ${esc(r.cadastrado_por_nome)}</span>` : ''}${r.papel === 'lider' && (r.permissoes || []).length ? `<br><span class="mut" style="font-size:12px">pode: ${(r.permissoes || []).map(nomeModulo).map(esc).join(', ')}${r.gestor_unidade ? ' · só na ' + esc(nomeUnid(r.gestor_unidade)) : ''}</span>` : ''}<br><span class="mut">${esc(telefoneFormatado(r.telefone))}</span></td>
           <td data-l="Situação">${sit}</td>
           <td data-l="Páginas">${r.topicos_lidos} de ${totPag()} (${pp}%)<div class="barra" style="margin-top:4px"><i style="width:${pp}%"></i></div></td>
           <td data-l="Semanas">${r.semanas_concluidas} de ${totSem()}</td>
@@ -831,13 +977,18 @@
         ${r.ativado ? '<p class="mut">O telefone é o login da pessoa e não pode ser alterado depois do primeiro acesso.</p>' : ''}
         <label>Perfil</label><select id="ePapel" ${r.membro_id === eu.id ? 'disabled' : ''}>${[['membro', 'Membro'], ['lider', 'Líder'], ['admin', 'Administrador (pode tudo)']].map(([p, t]) => `<option ${r.papel === p ? 'selected' : ''} value="${p}">${t}</option>`).join('')}</select>
         ${r.membro_id === eu.id ? '<p class="mut">Você não pode mudar o seu próprio perfil. Peça a outro administrador.</p>' : ''}
+        ${multiUnid() ? `<label>Unidade</label><select id="eUni">${unidades.map(u => `<option value="${u.id}" ${r.unidade_id === u.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select><p class="mut" style="font-size:13px;margin:2px 0 0">Ao entrar numa célula, a pessoa passa para a unidade da célula.</p>` : ''}
         <label>Célula</label><select id="eCel"><option value="">— sem célula —</option></select>
         <label>Líder responsável</label><select id="eLider"><option value="">— nenhum —</option>${membros.filter(x => (x.papel === 'lider' || x.papel === 'admin') && x.membro_id !== r.membro_id).map(x => `<option value="${x.membro_id}" ${r.lider_id === x.membro_id ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>
         <div id="ePerms" class="${r.papel === 'lider' ? '' : 'oculto'}"><label style="margin-top:12px">O que este líder pode fazer no Painel</label>
+          ${multiUnid() ? `<label for="eGest" style="margin-top:8px">Onde ele pode usar essas permissões</label><select id="eGest"><option value="">Na igreja toda</option>${unidades.map(u => `<option value="${u.id}" ${r.gestor_unidade === u.id ? 'selected' : ''}>Só na ${esc(u.nome)} (admin da unidade)</option>`).join('')}</select>` : ''}
           <div class="perms">${MODULOS.map(([k, t, d, pronto]) => `<label class="perm"><input type="checkbox" value="${k}" ${(r.permissoes || []).includes(k) ? 'checked' : ''}><span><b>${esc(t)}</b>${pronto ? '' : ' <span class="pill pend">em breve</span>'}<small>${esc(d)}</small></span></label>`).join('')}</div>
           <p class="mut" style="font-size:13px">Mudar perfil, senha ou remover pessoas continua só com o administrador. Áreas "em breve" já ficam liberadas e aparecem para o líder quando ficarem prontas.</p></div>
         <p class="erro" id="eErro"></p>
-        <div class="linha-acoes"><button class="btn pri" id="eSalvar">Salvar</button><button class="btn" data-fechar>Cancelar</button></div>`);
+        <div class="linha-acoes"><button class="btn pri" id="eSalvar">Salvar</button><button class="btn" data-fechar>Cancelar</button></div>
+        <details style="margin-top:14px"><summary><b>🕘 Histórico</b></summary><div id="eHist" class="mut" style="margin-top:8px">Carregando…</div></details>`);
+      sb.rpc('historico_membro', { p_membro: r.membro_id }).then(({ data: h, error: eh }) => { const el = $('eHist'); if (!el) return;
+        el.innerHTML = eh ? 'Disponível depois de rodar o 20_unidades.sql.' : (h || []).map(x => `<div style="padding:4px 0;border-bottom:1px solid var(--lin)">${esc(new Date(x.em).toLocaleDateString('pt-BR'))} · ${esc(x.texto)}${x.por ? ' <span style="font-size:12px">(por ' + esc(x.por.split(' ')[0]) + ')</span>' : ''}</div>`).join('') || 'Sem registros.'; });
       $('ePapel').onchange = () => $('ePerms').classList.toggle('oculto', $('ePapel').value !== 'lider');
       sb.from('celulas').select('id,nome').order('nome').then(({ data }) => { if ($('eCel')) $('eCel').insertAdjacentHTML('beforeend', (data || []).map(c => `<option value="${c.id}" ${r.celula_id === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')); });
       $('eSalvar').onclick = async () => {
@@ -845,7 +996,8 @@
         const novaCel = $('eCel').value || null, mudouCel = novaCel !== (r.celula_id || null);
         if (mudouCel) upd.celula_id = novaCel;
         if (r.membro_id !== eu.id) upd.papel = $('ePapel').value;
-        if (upd.papel === 'lider') upd.permissoes = [...document.querySelectorAll('#ePerms input:checked')].map(x => x.value);
+        if (upd.papel === 'lider') { upd.permissoes = [...document.querySelectorAll('#ePerms input[type=checkbox]:checked')].map(x => x.value); if ($('eGest')) upd.gestor_unidade = $('eGest').value || null; }
+        if ($('eUni') && !novaCel && $('eUni').value !== r.unidade_id) upd.unidade_id = $('eUni').value;
         if (!r.ativado) { const t = telefoneLimpo($('eTel').value); if (!t) return ($('eErro').textContent = 'Telefone inválido.'); upd.telefone = t; }
         if (mudouCel && r.celula_id && novaCel && !confirm(`${r.nome.split(' ')[0]} está na ${r.celula_nome || 'outra célula'}. Mover para a nova célula?`)) return;
         const { error } = await sb.from('membros').update(upd).eq('id', r.membro_id);
@@ -888,11 +1040,13 @@
         res.innerHTML = `<div class="card" style="background:var(--bg)"><p style="margin-top:0">✨ Número sem cadastro. Vamos cadastrar:</p>
           <label for="adNome">Nome completo</label><input id="adNome" maxlength="120" required>
           ${cels.length ? `<label for="adCel">Célula</label>${selCel(opc.celula, pode('celulas') || souAdmin || perms.has('membros'))}` : ''}
+          ${(souAdmin || perms.has('membros')) && multiUnid() ? `<div id="adUniBox">${selUnid('adUni', unidGestor() || (unidades.find(u => u.sede) || {}).id, false)}<p class="mut" style="font-size:13px;margin:2px 0 0">Se escolher uma célula, vale a unidade da célula.</p></div>` : ''}
           <p class="erro" id="adErro2"></p><button class="btn pri" id="adCriar" style="margin-top:8px">Cadastrar e gerar convite</button></div>`;
         $('adCriar').onclick = async () => {
           const nome = $('adNome').value.trim(); if (nome.length < 2) return ($('adErro2').textContent = 'Informe o nome.');
           const novo = { igreja_id: eu.igreja_id, nome, telefone: tel, papel: 'membro' };
           if ($('adCel') && $('adCel').value) novo.celula_id = $('adCel').value;
+          else if ($('adUni') && $('adUni').value) novo.unidade_id = $('adUni').value;
           if (!souAdmin && !perms.has('membros')) novo.lider_id = eu.id;
           $('adCriar').disabled = true;
           const { data: ins, error: e2 } = await sb.from('membros').insert(novo).select('id').single();
@@ -955,7 +1109,7 @@
   async function telaInicio() {
     const box = $('inicioAdm');
     const [aR, pR, dR, cR, mR, eR, igR] = await Promise.all([sb.rpc('aniversariantes'), sb.rpc('vinculo_pedidos_lista'), sb.rpc('painel_discipulados'),
-      sb.from('celulas').select('id,nome,lider_id').eq('ativo', true), sb.rpc('membros_para_celula'),
+      sb.from('celulas').select('*').eq('ativo', true), sb.rpc('membros_para_celula'),
       sb.from('celula_encontros').select('celula_id,data,presentes').order('data', { ascending: false }).limit(80), sb.from('igrejas').select('vinculo_modo').eq('id', eu.igreja_id).maybeSingle()]);
     if (igR.data && igR.data.vinculo_modo) igrejaModo = igR.data.vinculo_modo;
     if (aR.error && /aniversariantes|function/i.test(aR.error.message)) { box.innerHTML = '<h1>Início</h1><p class="erro">Rode o arquivo supabase/19_lideranca.sql no Supabase para liberar esta tela.</p>'; return; }
@@ -967,6 +1121,9 @@
     const faltou = minhas.flatMap(c => { const e = encs.find(x => x.celula_id === c.id); if (!e) return []; return pes.filter(p => p.celula_id === c.id && p.id !== eu.id && !e.presentes.includes(p.id)).map(p => ({ ...p, cel: c.nome, data: e.data })); });
     const parados = (dR.data || []).filter(d => d.status === 'ativo' && d.discipulador_id === eu.id && (diasDesde((d.ultimo || d.inicio) + 'T12:00') ?? 0) >= 15);
     const pendAcesso = membros.filter(r => !r.ativado && r.membro_id !== eu.id);
+    const mantidos = (() => { try { return JSON.parse(localStorage.getItem('bs-manter-lider') || '[]'); } catch (e) { return []; } })();
+    const semCel = souAdmin ? membros.filter(r => r.papel === 'lider' && !(r.permissoes || []).length && !mantidos.includes(r.membro_id)
+      && !(cR.data || []).some(c => c.lider_id === r.membro_id) && !membros.some(x => x.lider_id === r.membro_id)) : [];
     const ST = { pendente: '<span class="pill pend">aguardando</span>', aceito: '<span class="pill ok">aceito</span>', recusado: '<span class="pill parado">recusado</span>', cancelado: '<span class="pill">cancelado</span>' };
     box.innerHTML = `<h1>Olá, ${esc(eu.nome.split(' ')[0])} 👋</h1>
       <section class="card"><div class="linha-acoes" style="justify-content:space-between"><h2 style="margin:0">🎂 Aniversariantes</h2>
@@ -980,6 +1137,10 @@
       ${faltou.length ? `<section class="card" style="margin-top:12px"><h2 style="margin-top:0">🏠 Faltaram na última célula</h2><div class="linha-acoes">${faltou.map(p => p.telefone ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(p.telefone, `Oi, ${p.nome.split(' ')[0]}! Sentimos sua falta na ${p.cel}. Está tudo bem? Estamos orando por você. 🙏 ${eu.nome.split(' ')[0]}`))}">${esc(p.nome.split(' ')[0])}</a>` : `<span class="pill">${esc(p.nome)}</span>`).join('')}</div></section>` : ''}
       ${parados.length ? `<section class="card" style="margin-top:12px"><h2 style="margin-top:0">🤝 Discípulos sem encontro há 15 dias ou mais</h2><div class="linha-acoes">${parados.map(d => d.discipulo_tel ? `<a class="btn zap peq" target="_blank" rel="noopener" href="${esc(zap(d.discipulo_tel, `Oi, ${d.discipulo.split(' ')[0]}! Vamos marcar nosso próximo encontro? 🙏 ${eu.nome.split(' ')[0]}`))}">${esc(d.discipulo.split(' ')[0])}</a>` : `<span class="pill">${esc(d.discipulo)}</span>`).join('')}</div></section>` : ''}
       ${pendAcesso.length ? `<section class="card" style="margin-top:12px"><h2 style="margin-top:0">🕊️ Convites ainda não aceitos (${pendAcesso.length})</h2><p class="mut">${pendAcesso.slice(0, 12).map(r => esc(r.nome.split(' ')[0])).join(', ')}${pendAcesso.length > 12 ? '…' : ''}</p><button class="btn peq" data-aba="membros">Ver e reenviar →</button></section>` : ''}
+      ${semCel.length ? `<section class="card" style="margin-top:12px"><h2 style="margin-top:0">🧭 Líderes sem célula</h2><p class="mut">Não lideram nenhuma célula, não têm liderados nem permissões. Voltam a ser membros?</p>
+        <div class="lista">${semCel.map(r => `<div class="item" style="cursor:default"><span style="flex:1"><b>${esc(r.nome)}</b></span><button class="btn peq pri" data-volta="${r.membro_id}">Voltar a membro</button><button class="btn peq" data-manter="${r.membro_id}">Manter líder</button></div>`).join('')}</div></section>` : ''}
+      ${souAdmin && multiUnid() ? `<section class="card" style="margin-top:12px"><h2 style="margin-top:0">⛪ Por unidade</h2><div class="resumo">${unidades.filter(u => u.ativo).map(u => { const ms = membros.filter(m => m.unidade_id === u.id);
+        return `<div class="card"><b>${ms.length}</b>${esc(u.nome)}<br><span class="mut" style="font-size:12px">${ms.filter(m => m.ativado).length} ativos · ${(cR.data || []).filter(c => c.unidade_id === u.id).length} células</span></div>`; }).join('')}</div></section>` : ''}
       <section class="card" style="margin-top:12px"><div class="linha-acoes" style="justify-content:space-between"><h2 style="margin:0">➕ Adicionar pessoa</h2><button class="btn pri" id="inAdd">+ Adicionar membro</button></div></section>`;
     ligarAbas();
     box.querySelectorAll('[data-per]').forEach(b => b.onclick = () => { aniPer = b.dataset.per; telaInicio(); });
@@ -989,6 +1150,9 @@
     box.querySelectorAll('[data-parab]').forEach(b => b.addEventListener('click', () => { sb.rpc('marcar_parabens', { p_membro: b.dataset.parab }).then(() => setTimeout(telaInicio, 1500)); }));
     box.querySelectorAll('[data-resp]').forEach(b => b.onclick = async () => { const { error } = await sb.rpc('responder_vinculo', { p_id: b.dataset.resp, p_aceitar: b.dataset.v === '1' }); if (error) return alert(error.message); alertaRapido(b.dataset.v === '1' ? 'Aprovado ✓' : 'Recusado'); await carregarMembros(); telaInicio(); });
     box.querySelectorAll('[data-canc]').forEach(b => b.onclick = async () => { if (!confirm('Cancelar este pedido?')) return; const { error } = await sb.rpc('cancelar_vinculo', { p_id: b.dataset.canc }); if (error) return alert(error.message); telaInicio(); });
+    box.querySelectorAll('[data-volta]').forEach(b => b.onclick = async () => { if (!confirm('Voltar esta pessoa para o perfil Membro?')) return;
+      const { error } = await sb.from('membros').update({ papel: 'membro' }).eq('id', b.dataset.volta); if (error) return alert(error.message); await carregarMembros(); telaInicio(); });
+    box.querySelectorAll('[data-manter]').forEach(b => b.onclick = () => { const l = [...mantidos, b.dataset.manter]; try { localStorage.setItem('bs-manter-lider', JSON.stringify(l)); } catch (e) {} telaInicio(); });
     $('inAdd').onclick = () => adicionarMembro({ depois: async () => { await carregarMembros(); } });
   }
 

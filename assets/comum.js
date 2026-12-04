@@ -9,8 +9,42 @@
     setItem: (k, v) => { try { if (lembrar()) { localStorage.setItem(k, v); sessionStorage.removeItem(k); } else { sessionStorage.setItem(k, v); localStorage.removeItem(k); } } catch (e) {} },
     removeItem: k => { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (e) {} }
   };
+  // ---------- log de erros: vai para a igreja da pessoa e para a plataforma ----------
+  const VERSAO = '1.21';
+  const origemErro = () => /admin\.html/.test(location.pathname) ? 'painel' : 'app';
+  const errosEnviados = new Map(); let errosSessao = 0;
+  function registrarErro(origem, mensagem, detalhe) {
+    try {
+      const msg = String(mensagem || '').slice(0, 500); if (!msg) return;
+      const k = origem + '|' + msg, agora = Date.now();
+      if (origem !== 'relato' && ((errosEnviados.get(k) || 0) > agora - 60000 || ++errosSessao > 20)) return;
+      errosEnviados.set(k, agora);
+      const ap = (navigator.userAgent || '').slice(0, 300), tela = (location.pathname.split('/').pop() || 'index.html') + location.hash;
+      return sb.rpc('registrar_erro', { p_origem: origem, p_mensagem: msg, p_detalhe: String(detalhe || '').slice(0, 3000), p_tela: tela.slice(0, 200), p_aparelho: ap, p_versao: VERSAO }).then(r => r, () => {});
+    } catch (e) {}
+  }
+  // erros do banco (permissão negada, função ou coluna que não existe…); validações normais ficam de fora
+  const IGNORAR = ['23505', 'PGRST116', 'P0001', '22P02', '23514'];
+  async function fetchComLog(input, init) {
+    const r = await fetch(input, init);
+    try {
+      const url = String(typeof input === 'string' ? input : input.url);
+      if (r.status >= 400 && r.status !== 401 && /\/rest\/v1\//.test(url) && !/registrar_erro/.test(url)) {
+        r.clone().json().then(j => { if (!j || IGNORAR.includes(j.code)) return;
+          const alvo = url.replace(/^.*\/rest\/v1\//, '').split('?')[0];
+          registrarErro(origemErro(), (j.message || 'Erro ' + r.status) + ' · ' + alvo, [j.code, j.details, j.hint].filter(Boolean).join(' · ')); }).catch(() => {});
+      }
+    } catch (e) {}
+    return r;
+  }
+  window.addEventListener('error', e => { const m = e.message || ''; if (!m || /^Script error|ResizeObserver/i.test(m)) return;
+    registrarErro(origemErro(), m, (e.error && e.error.stack) || `${e.filename || ''}:${e.lineno || ''}`); });
+  window.addEventListener('unhandledrejection', e => { const r = e.reason || {}; const m = r.message || String(r); if (!m || /Failed to fetch|NetworkError|Load failed|AbortError/i.test(m)) return;
+    registrarErro(origemErro(), m, r.stack || ''); });
+
   const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storage: armazenamento }
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storage: armazenamento },
+    global: { fetch: fetchComLog }
   });
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -220,5 +254,5 @@
     return conteudo;
   }
 
-  window.BS = { sb, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, diasDesde, quando, mudarFonte, mudarTema, CORES_IGREJA, aplicarCorIgreja, redimensionar, urlArquivo, esquecerUrl, enviarImagem, carregarConteudo, carregarArquivo, montarAlias, lembrar, setLembrar };
+  window.BS = { sb, VERSAO, registrarErro, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, diasDesde, quando, mudarFonte, mudarTema, CORES_IGREJA, aplicarCorIgreja, redimensionar, urlArquivo, esquecerUrl, enviarImagem, carregarConteudo, carregarArquivo, montarAlias, lembrar, setLembrar };
 })();

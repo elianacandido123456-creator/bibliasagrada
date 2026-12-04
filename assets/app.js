@@ -155,6 +155,7 @@
     marcaIgreja();
     carregarIgrejaVida();
     if (m.papel === 'admin' || m.papel === 'lider') { const ba = $('btAdmin'); ba.classList.remove('oculto'); if (m.papel === 'lider') { ba.textContent = 'Área do líder'; ba.title = 'Área do líder'; } }
+    if (m.papel === 'lider' && !LS.get('bs-tut-lider', 0)) setTimeout(tutorialLider, 1200);
     $('btConta').classList.remove('oculto');
     try { C = await carregarConteudo(); } catch (e) { app.innerHTML = `<p class="erro">${esc(e.message)}</p>`; return; }
     for (const [sl, p] of Object.entries(C.paginas)) {
@@ -266,7 +267,8 @@
       <div class="conv-topo"><div class="igreja-logo peq">${logo ? `<img src="${esc(logo)}" alt="">` : '⛪'}</div><b>${esc(info.igreja || 'Bíblia Sagrada')}</b></div>
       <h1 style="margin-bottom:6px">Olá, ${esc(primeiro)}! 👋</h1>
       <p style="margin-top:0">${quem}${papelTxt ? ' ' + papelTxt : ''}${para} da <b>${esc(info.igreja || 'igreja')}</b> no app Bíblia Sagrada.</p>
-      ${info.celula && info.celula_dia != null ? `<p class="aviso-ev" style="margin:0 0 6px"><span class="ar-ico">🏠</span><span><b>${esc(info.celula)}</b><small>Toda ${DS[info.celula_dia]}${info.celula_hora ? ' às ' + String(info.celula_hora).slice(0, 5) : ''}</small></span></p>` : ''}
+      ${info.celula && (info.celula_dia != null || (info.celula_horarios || []).length) ? `<p class="aviso-ev" style="margin:0 0 6px"><span class="ar-ico">🏠</span><span><b>${esc(info.celula)}</b><small>${(info.celula_horarios || []).length ? info.celula_horarios.map(h => DS[h.d] + ' às ' + h.h).join(' · ') : 'Toda ' + DS[info.celula_dia] + (info.celula_hora ? ' às ' + String(info.celula_hora).slice(0, 5) : '')}</small></span></p>` : ''}
+      ${info.unidade ? `<p class="mut" style="margin:0 0 6px">⛪ ${esc(info.unidade)}</p>` : ''}
       <p class="mut" style="margin-top:12px">Falta pouco: crie sua senha.</p>
       <form id="fConv">
         <label for="cNome">Seu nome</label><input id="cNome" value="${esc(info.nome)}" required maxlength="120">
@@ -314,6 +316,19 @@
       await entrar(su.user);
       boasVindas();
     };
+  }
+  // Primeira vez como líder: o que tem na Área do líder
+  function tutorialLider() {
+    if (document.querySelector('.bv-fundo')) return; LS.set('bs-tut-lider', 1);
+    const P = [['⭐', 'Você agora é líder!', 'Toque em "Área do líder", no topo, para cuidar da sua célula e dos seus liderados.'],
+      ['🏠', 'Sua célula', 'Adicione pessoas pelo WhatsApp, registre a presença em 1 minuto no Modo condução e veja quem faltou.'],
+      ['🎂', 'Cuidado no dia a dia', 'Aniversariantes com mensagem pronta, recados para os liderados, discipulado e lembretes automáticos.']];
+    let i = 0; const d = document.createElement('div'); d.className = 'bv-fundo'; document.body.appendChild(d);
+    const pinta = () => { const [ic, t, x] = P[i];
+      d.innerHTML = `<div class="bv-card" role="dialog" aria-modal="true" aria-label="${esc(t)}"><div class="bv-ic">${ic}</div><h2>${esc(t)}</h2><p>${esc(x)}</p><div class="bv-pontos">${P.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
+        <div class="linha-acoes" style="justify-content:center">${i < 2 ? '<button class="btn" id="tlF">Fechar</button><button class="btn pri" id="tlP">Próximo</button>' : '<button class="btn" id="tlF">Depois</button><a class="btn pri" href="admin.html?aba=inicio">Abrir Área do líder</a>'}</div></div>`;
+      $('tlF').onclick = () => d.remove(); if ($('tlP')) $('tlP').onclick = () => { i++; pinta(); }; };
+    pinta();
   }
   // 3 telas de boas-vindas depois do primeiro acesso (com ativar avisos e instalar o app)
   function boasVindas() {
@@ -1091,7 +1106,7 @@
     const [r, l, a, ce, ps, dc] = await Promise.all([
       sb.from('recados').select('id,titulo,texto,autor_nome,publico,publicar_em,expira_em').order('publicar_em', { ascending: false }).limit(50),
       sb.from('recados_lidos').select('recado_id'),
-      sb.from('agenda').select('id,titulo,local,dia_semana,data,hora,ativo'),
+      sb.from('agenda').select('*'),
       sb.rpc('minha_celula_info'),
       sb.rpc('integracao_situacao', { p_membro: membro.id }),
       sb.rpc('meu_discipulado')
@@ -1110,13 +1125,16 @@
   const naoLidos = () => (recados || []).filter(r => !recadosLidos.has(r.id));
   // Próximas ocorrências da agenda (semanal ou data única), em ordem
   function proximos(dias = 28) {
-    const out = [], hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    const out = [], hoje = new Date(), agora = new Date(); hoje.setHours(0, 0, 0, 0);
     const lista = [...(agendaIg || [])];
-    if (minhaCel && minhaCel.dia_semana != null && minhaCel.hora) lista.push({ id: 'cel', titulo: '🏠 ' + minhaCel.nome, local: minhaCel.anfitriao ? 'Casa de ' + minhaCel.anfitriao : minhaCel.endereco, dia_semana: minhaCel.dia_semana, hora: minhaCel.hora, data: null });
+    if (minhaCel && ((minhaCel.horarios || []).length || (minhaCel.dia_semana != null && minhaCel.hora))) lista.push({ id: 'cel', titulo: '🏠 ' + minhaCel.nome, local: minhaCel.anfitriao ? 'Casa de ' + minhaCel.anfitriao : minhaCel.endereco,
+      horarios: minhaCel.horarios, dia_semana: minhaCel.dia_semana, hora: minhaCel.hora, inicio: minhaCel.inicio, fim: minhaCel.fim, data: null });
     for (const a of lista) {
-      const [h, m] = String(a.hora).split(':').map(Number);
-      if (a.data) { const d = new Date(a.data + 'T00:00'); d.setHours(h, m); if (d >= new Date()) out.push({ a, d }); continue; }
-      for (let k = 0; k < dias; k++) { const d = new Date(hoje); d.setDate(d.getDate() + k); if (d.getDay() !== a.dia_semana) continue; d.setHours(h, m); if (d >= new Date()) out.push({ a, d }); }
+      if (a.data) { if (!a.hora) continue; const [h, m] = String(a.hora).split(':').map(Number), d = new Date(a.data + 'T00:00'); d.setHours(h, m); if (d >= agora) out.push({ a, d }); continue; }
+      const hs = (a.horarios && a.horarios.length) ? a.horarios : a.dia_semana != null && a.hora ? [{ d: a.dia_semana, h: String(a.hora).slice(0, 5) }] : [];
+      const ini = a.inicio ? new Date(a.inicio + 'T00:00') : null, fim = a.fim ? new Date(a.fim + 'T23:59') : null;
+      for (let k = 0; k < dias; k++) { const dia = new Date(hoje); dia.setDate(dia.getDate() + k); if ((ini && dia < ini) || (fim && dia > fim)) continue;
+        for (const x of hs) { if (x.d !== dia.getDay()) continue; const [h, m] = x.h.split(':').map(Number), d = new Date(dia); d.setHours(h, m); if (d >= agora) out.push({ a, d }); } }
     }
     const pd = meuDisc && proxDisc(meuDisc); if (pd) out.push({ a: { id: 'disc', titulo: '🤝 Discipulado com ' + meuDisc.discipulador.split(' ')[0], local: meuDisc.modo === 'online' ? 'online' : meuDisc.local }, d: pd });
     return out.sort((x, y) => x.d - y.d);
@@ -1269,7 +1287,7 @@
     const est = c.estudo_slug && C.paginas[c.estudo_slug];
     const tel = c.lider_telefone ? String(c.lider_telefone).replace(/\D/g, '') : '';
     app.innerHTML = topoIg('Minha célula') + `<section class="igreja-capa" style="margin-bottom:10px"><div class="igreja-logo" style="width:90px;height:90px;font-size:40px">🏠</div><h1>${esc(c.nome)}</h1>
-        <p class="mut">${c.dia_semana != null ? 'Toda ' + DIAS_S[c.dia_semana] : ''}${c.hora ? ' às ' + String(c.hora).slice(0, 5) : ''}</p></section>
+        <p class="mut">${(c.horarios || []).length ? (() => { const por = {}; c.horarios.forEach(h => (por[h.d] ||= []).push(h.h)); return Object.keys(por).map(Number).sort((x, y) => x - y).map(d => DIAS_S[d] + ' às ' + por[d].sort().join(' e ')).join(' · '); })() : (c.dia_semana != null ? 'Toda ' + DIAS_S[c.dia_semana] : '') + (c.hora ? ' às ' + String(c.hora).slice(0, 5) : '')}</p></section>
       <div class="card">${c.anfitriao ? `<p style="margin:0 0 6px"><b>Onde:</b> casa de ${esc(c.anfitriao)}</p>` : ''}${c.endereco ? `<p style="margin:0 0 6px">📍 <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.endereco)}">${esc(c.endereco)}</a></p>` : ''}
         <p style="margin:0"><b>Líder:</b> ${esc(c.lider_nome || '—')}${tel && !c.sou_lider ? ` · <a target="_blank" rel="noopener" href="https://api.whatsapp.com/send?phone=${tel}">💬 falar no WhatsApp</a>` : ''}</p></div>
       <div class="card" style="margin-top:12px"><small class="mut">📖 ESTUDO DA SEMANA</small>${est ? `<h3 style="margin:4px 0">${esc(est.titulo)}</h3><a class="btn pri" href="#p-${esc(c.estudo_slug)}">Ler o estudo</a>` : '<p class="mut" style="margin:6px 0 0">O líder ainda não escolheu o estudo desta semana.</p>'}</div>
@@ -1447,11 +1465,17 @@
         <p style="margin:14px 0 4px"><b>Aparência</b></p><div class="linha-acoes" id="cfTema">${[['claro', '☀️ Claro'], ['creme', '📜 Creme'], ['escuro', '🌙 Escuro']].map(([k, t]) => `<button class="btn${(document.documentElement.dataset.tema || 'claro') === k ? ' pri' : ''}" data-tema="${k}">${t}</button>`).join('')}</div></div>
       <div class="card" id="cDados" style="margin-top:14px"><h2 style="margin-top:0">Meus dados</h2><div id="cDadosC"><p class="mut">Carregando…</p></div></div>
       <div class="card" id="cNotif" style="margin-top:14px"></div>
+      <div class="card" style="margin-top:14px"><h2 style="margin-top:0">🛟 Relatar um problema</h2><p class="mut" style="margin-top:0">Algo não funcionou? Conte o que aconteceu. Vai para a equipe da sua igreja e para o suporte do app.</p>
+        <textarea id="rpTxt" maxlength="480" style="min-height:70px" placeholder="Ex.: Ao registrar a presença da célula, o botão não salva."></textarea><p class="erro" id="rpErro"></p><button class="btn" id="rpEnviar">Enviar</button> <span class="okmsg" id="rpOk"></span></div>
+      <p class="mut" style="text-align:center;font-size:12px;margin-top:18px">Bíblia Sagrada · versão ${esc(BS.VERSAO)}</p>
       <div class="card" style="margin-top:14px"><h2 style="margin-top:0">Trocar senha</h2>
         <form id="fSenha"><label for="s1">Nova senha (mínimo 6 caracteres)</label><input id="s1" type="password" minlength="6" autocomplete="new-password" required>
         <label for="s2">Repita a nova senha</label><input id="s2" type="password" minlength="6" autocomplete="new-password" required>
         <p class="erro" id="sErro"></p><p class="okmsg" id="sOk"></p><button class="btn pri">Salvar nova senha</button></form></div>`;
     ligarFoto(); cartaoNotificacoes(); meusDados();
+    $('rpEnviar').onclick = async () => { const t = $('rpTxt').value.trim(); $('rpErro').textContent = ''; if (t.length < 5) return ($('rpErro').textContent = 'Descreva o problema em poucas palavras.');
+      $('rpEnviar').disabled = true; const r = await BS.registrarErro('relato', t, ''); $('rpEnviar').disabled = false;
+      if (r && r.error) return ($('rpErro').textContent = 'Não foi possível enviar agora.'); $('rpTxt').value = ''; $('rpOk').textContent = 'Recebido, obrigado! 🙏'; };
     $('cfMenos').onclick = () => mudarFonte(-1); $('cfMais').onclick = () => mudarFonte(1);
     $('cfTema').querySelectorAll('[data-tema]').forEach(b => b.onclick = () => { BS.mudarTema(b.dataset.tema); $('cfTema').querySelectorAll('[data-tema]').forEach(x => x.classList.toggle('pri', x === b)); });
     $('cLembrar').onchange = async e => {
