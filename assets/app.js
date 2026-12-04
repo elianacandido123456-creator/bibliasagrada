@@ -211,7 +211,7 @@
 
   // ---------------- login ----------------
   function telaLogin(msg) {
-    app.innerHTML = `<div class="auth"><div class="card">
+    app.innerHTML = `<div class="auth">${BS.heroGideao()}<div class="card">
       <h1>Entrar</h1><p class="mut">Use o telefone cadastrado e a senha que você criou.</p>
       <form id="fLogin">
         <label for="lTel">Telefone com DDD</label><input id="lTel" inputmode="tel" autocomplete="username" placeholder="(21) 99999-9999" required>
@@ -266,11 +266,12 @@
     const quem = info.lider && info.papel === 'membro' ? `O líder <b>${esc(info.lider.split(' ')[0])}</b> convidou você` : 'Você foi convidado(a)';
     const para = info.papel === 'membro' && info.celula ? ` para a <b>${esc(info.celula)}</b>` : '';
     app.innerHTML = `<div class="auth"><div class="card">
-      <div class="conv-topo"><div class="igreja-logo peq">${logo ? `<img src="${esc(logo)}" alt="">` : '⛪'}</div><b>${esc(info.igreja || 'Bíblia Sagrada')}</b></div>
+      <div class="conv-topo"><div class="igreja-logo peq">${logo ? `<img src="${esc(logo)}" alt="">` : '⛪'}</div><b>${esc(info.igreja || 'Gideão')}</b></div>
       <h1 style="margin-bottom:6px">Olá, ${esc(primeiro)}! 👋</h1>
-      <p style="margin-top:0">${quem}${papelTxt ? ' ' + papelTxt : ''}${para} da <b>${esc(info.igreja || 'igreja')}</b> no app Bíblia Sagrada.</p>
+      <p style="margin-top:0">${quem}${papelTxt ? ' ' + papelTxt : ''}${para} da <b>${esc(info.igreja || 'igreja')}</b> no app <b>Gideão</b>.</p>
       ${info.celula && (info.celula_dia != null || (info.celula_horarios || []).length) ? `<p class="aviso-ev" style="margin:0 0 6px"><span class="ar-ico">🏠</span><span><b>${esc(info.celula)}</b><small>${(info.celula_horarios || []).length ? info.celula_horarios.map(h => DS[h.d] + ' às ' + h.h).join(' · ') : 'Toda ' + DS[info.celula_dia] + (info.celula_hora ? ' às ' + String(info.celula_hora).slice(0, 5) : '')}</small></span></p>` : ''}
       ${info.unidade ? `<p class="mut" style="margin:0 0 6px">⛪ ${esc(info.unidade)}</p>` : ''}
+      <p class="gid-vers">“Vai nesta tua força… não te enviei eu?”<small>Juízes 6:14</small></p>
       <p class="mut" style="margin-top:12px">Falta pouco: crie sua senha.</p>
       <form id="fConv">
         <label for="cNome">Seu nome</label><input id="cNome" value="${esc(info.nome)}" required maxlength="120">
@@ -287,7 +288,7 @@
         <button class="btn pri" style="width:100%">Criar meu acesso</button>
       </form>
       <p class="mut">Para entrar depois, use seu telefone e esta senha.</p>
-    </div></div>`;
+    <p class="gid-rodape">${BS.ESCUDO}feito com <b>Gideão</b></p></div></div>`;
     let fotoBlob = null;
     $('cvFotoArq').onchange = async e => { const f = e.target.files[0]; if (!f) return;
       try { fotoBlob = await BS.redimensionar(f, 400, 'image/jpeg'); const el = $('cvFoto'); el.style.backgroundImage = `url("${URL.createObjectURL(fotoBlob)}")`; el.classList.add('com-foto'); el.textContent = ''; } catch (err) { $('cErro').textContent = err.message; } };
@@ -1190,7 +1191,7 @@
   function pintarIgrejaVida() {
     const n = naoLidos().length, bd = $('bdIgreja');
     if (bd) { bd.textContent = n; bd.classList.toggle('oculto', !n); }
-    document.title = (n ? `(${n}) ` : '') + 'Bíblia Sagrada · Estudo';
+    document.title = (n ? `(${n}) ` : '') + 'Gideão';
     const box = $('iniIgreja'); if (!box) return;
     const r = naoLidos()[0], evs = proximos(8), ev = evs[0], sem = evs.filter(x => x.d - Date.now() < 7 * 864e5);
     const cartaoAniv = souAniversariante ? `<a class="card" href="#alertas" style="display:block;margin:0 0 12px;text-decoration:none;color:inherit;border:2px solid var(--ouro)"><b style="font-size:18px">🎂 Feliz aniversário, ${esc(membro.nome.split(' ')[0])}!</b>
@@ -1662,9 +1663,8 @@
   function marcaIgreja() {
     if (!igreja) return;
     BS.aplicarCorIgreja(igreja.cor);
-    const a = document.querySelector('.topo .marca'); if (!a || !igreja.nome) return;
-    a.innerHTML = `<img class="marca-logo oculto" alt=""><span class="marca-svg">${a.querySelector('svg') ? a.querySelector('svg').outerHTML : ''}</span><span class="marca-nome">${esc(igreja.nome)}</span>`;
-    if (igreja.logo) BS.urlArquivo(igreja.logo).then(u => { if (!u) return; const img = a.querySelector('.marca-logo'); img.onload = () => { img.classList.remove('oculto'); a.querySelector('.marca-svg').classList.add('oculto'); }; img.src = u; });
+    if (!igreja.nome) return; BS.marcaIgreja(igreja.nome);
+    if (igreja.logo) BS.urlArquivo(igreja.logo).then(u => { const s = document.querySelector('.topo .marca-ig'); if (!u || !s) return; const img = new Image(); img.className = 'marca-logo'; img.alt = ''; img.onload = () => s.prepend(img); img.src = u; });
   }
   async function fotoNoAvatar(el) {
     if (!el || !membro.foto) return; const u = await BS.urlArquivo(membro.foto);
@@ -1727,7 +1727,7 @@
       <div class="card" id="cNotif" style="margin-top:14px"></div>
       <div class="card" style="margin-top:14px"><h2 style="margin-top:0">🛟 Relatar um problema</h2><p class="mut" style="margin-top:0">Algo não funcionou? Conte o que aconteceu. Vai para a equipe da sua igreja e para o suporte do app.</p>
         <textarea id="rpTxt" maxlength="480" style="min-height:70px" placeholder="Ex.: Ao registrar a presença da célula, o botão não salva."></textarea><p class="erro" id="rpErro"></p><button class="btn" id="rpEnviar">Enviar</button> <span class="okmsg" id="rpOk"></span></div>
-      <p class="mut" style="text-align:center;font-size:12px;margin-top:18px">Bíblia Sagrada · versão ${esc(BS.VERSAO)}</p>
+      <p class="mut" style="text-align:center;font-size:12px;margin-top:18px">Gideão · versão ${esc(BS.VERSAO)}</p>
       <div class="card" style="margin-top:14px"><h2 style="margin-top:0">Trocar senha</h2>
         <form id="fSenha"><label for="s1">Nova senha (mínimo 6 caracteres)</label><input id="s1" type="password" minlength="6" autocomplete="new-password" required>
         <label for="s2">Repita a nova senha</label><input id="s2" type="password" minlength="6" autocomplete="new-password" required>

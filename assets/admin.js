@@ -625,7 +625,7 @@
       && (errFiltro.st === 'todos' || (errFiltro.st === 'abertos' ? e.status !== 'resolvido' : e.status === errFiltro.st)));
     const ST = { novo: '<span class="pill parado">novo</span>', visto: '<span class="pill pend">visto</span>', resolvido: '<span class="pill ok">resolvido</span>' };
     box.innerHTML = `<h1>${todas ? '🚨 Erros de todas as igrejas' : '🩺 Saúde do sistema'}</h1>
-      <p class="mut">${todas ? 'Cada erro igual vira uma linha só, com a contagem. Você recebe aviso no celular quando surge um erro novo e um resumo às 8h.' : 'Problemas que aconteceram no app da sua igreja e relatos enviados pelos membros. A equipe do Bíblia Sagrada também recebe e trata os erros técnicos.'}</p>
+      <p class="mut">${todas ? 'Cada erro igual vira uma linha só, com a contagem. Você recebe aviso no celular quando surge um erro novo e um resumo às 8h.' : 'Problemas que aconteceram no app da sua igreja e relatos enviados pelos membros. A equipe do Gideão também recebe e trata os erros técnicos.'}</p>
       <div class="resumo"><div class="card"><b>${abertos.length}</b>em aberto</div><div class="card"><b>${dia.reduce((t, e) => t + e.contagem, 0)}</b>ocorrências em 24h</div><div class="card"><b>${lista.filter(e => e.origem === 'relato' && e.status !== 'resolvido').length}</b>relatos de membros</div></div>
       <div class="linha-acoes" style="margin:12px 0">${todas ? `<select id="erIg"><option value="">Todas as igrejas</option><option value="-" ${errFiltro.ig === '-' ? 'selected' : ''}>Antes do login / servidor</option>${[...igs].map(([id, n]) => `<option value="${id}" ${errFiltro.ig === id ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}
         <select id="erSt">${[['abertos', 'Em aberto'], ['novo', 'Novos'], ['visto', 'Vistos'], ['resolvido', 'Resolvidos'], ['todos', 'Todos']].map(([k, t]) => `<option value="${k}" ${errFiltro.st === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
@@ -686,7 +686,7 @@
       const { data: tok, error: er } = await sb.rpc('super_criar_igreja', { p_nome: ig, p_cidade: $('niC').value.trim(), p_admin_nome: nome, p_admin_tel: tel });
       if (er) { $('niErro').textContent = er.message; return; }
       const link = linkConvite(tok);
-      telaIgrejas({ igreja: ig, nome, tel, link, msg: `Olá, ${nome.split(' ')[0]}! 🙏 A ${ig} já está cadastrada no Bíblia Sagrada. Acesse pelo link abaixo, confirme seu nome e crie sua senha. Você entra como administrador e pode cadastrar os membros:\n${link}` });
+      telaIgrejas({ igreja: ig, nome, tel, link, msg: `Olá, ${nome.split(' ')[0]}! 🙏 A ${ig} já está cadastrada no Gideão. Acesse pelo link abaixo, confirme seu nome e crie sua senha. Você entra como administrador e pode cadastrar os membros:\n${link}` });
     };
   }
 
@@ -1106,8 +1106,8 @@
     if (eM) ({ data: m, error: eM } = await sb.from('membros').select('id,igreja_id,nome,papel,permissoes').eq('user_id', session.user.id).maybeSingle());
     if (eM) ({ data: m } = await sb.from('membros').select('id,igreja_id,nome,papel').eq('user_id', session.user.id).maybeSingle());
     souAdmin = !!m && m.papel === 'admin'; perms = new Set(m && m.papel === 'lider' ? m.permissoes || [] : []);
-    if (m) { const { data: ig } = await sb.from('igrejas').select('*').eq('id', m.igreja_id).maybeSingle(); if (ig) { nomeIgreja = ig.nome; if (ig.cor) BS.aplicarCorIgreja(ig.cor); if (ig.vinculo_modo) igrejaModo = ig.vinculo_modo; igCfg = ig; recursosOff = ig.recursos_off || []; }
-    if (m && m.papel !== 'admin') { document.title = 'Área do líder · Bíblia Sagrada'; const sub = document.querySelector('.marca-sub'); if (sub) sub.textContent = 'Área do líder'; } }
+    if (m) { const { data: ig } = await sb.from('igrejas').select('*').eq('id', m.igreja_id).maybeSingle(); if (ig) { nomeIgreja = ig.nome; BS.marcaIgreja(ig.nome); if (ig.cor) BS.aplicarCorIgreja(ig.cor); if (ig.vinculo_modo) igrejaModo = ig.vinculo_modo; igCfg = ig; recursosOff = ig.recursos_off || []; }
+    if (m && m.papel !== 'admin') { document.title = 'Área do líder · Gideão'; const sub = document.querySelector('.marca-sub'); if (sub) sub.textContent = 'Área do líder'; } }
     if (m && m.papel === 'lider') {
       eu = m;
       try { C = await carregarConteudo(); } catch (e) { C = { paginas: {}, plano: { semanas: [] } }; }
@@ -1268,7 +1268,7 @@
       <p class="mut" style="font-size:13px;margin:10px 0 0">Cada botão abre o WhatsApp com a mensagem pronta. Você confere e envia.</p></section>`;
   }
   const MODELOS_PADRAO = [
-    ['Convite de acesso', 'Olá, {nome}! 🙏 A {igreja} convidou você para estudar a Bíblia no app Bíblia Sagrada. Acesse pelo link abaixo, confirme seu nome e crie sua senha:\n{link}'],
+    ['Convite de acesso', 'Olá, {nome}! 🙏 A {igreja} convidou você para estudar a Bíblia no app Gideão. Acesse pelo link abaixo, confirme seu nome e crie sua senha:\n{link}'],
     ['Lembrete', 'Olá, {nome}! Passando para lembrar do seu estudo bíblico. Separe alguns minutos hoje para estar com Deus. 📖 {link}'],
     ['Incentivo', '{nome}, "Lâmpada para os meus pés é tua palavra e luz para o meu caminho" (Salmos 119:105). Continue firme! 💛 {igreja}'],
     ['Sentimos sua falta', 'Oi, {nome}! Sentimos sua falta no estudo. Que tal voltar hoje? Estamos orando por você. 🙏 {lider} · {igreja}\n{link}'],

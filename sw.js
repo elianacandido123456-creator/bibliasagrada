@@ -3,7 +3,7 @@
 // - livros da Bíblia: usa a cópia guardada; se não tiver, busca e guarda
 // - biblioteca do Supabase e fontes: cópia guardada, atualizada em segundo plano
 // Dados do Supabase (login, progresso, anotações) nunca passam por aqui.
-const APP = 'bs-app-v35', BIBLIA = 'bs-biblia-v1', EXTRA = 'bs-extra-v1';
+const APP = 'bs-app-v36', BIBLIA = 'bs-biblia-v1', EXTRA = 'bs-extra-v1';
 const BASICOS = ['./', 'index.html', 'assets/app.css', 'assets/config.js', 'assets/comum.js', 'assets/biblia.js', 'assets/livros.js', 'assets/glossario.js', 'assets/citacoes.js', 'assets/quiz.js', 'assets/planos.js', 'assets/app.js', 'manifest.webmanifest', 'assets/icone-192.png'];
 
 self.addEventListener('install', e => {
@@ -56,8 +56,8 @@ self.addEventListener('fetch', e => {
 
 // ---------- notificações (enviadas pela função "notificacoes" do Supabase) ----------
 self.addEventListener('push', e => {
-  let m = {}; try { m = e.data ? e.data.json() : {}; } catch (err) { m = { title: 'Bíblia Sagrada', body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(m.title || 'Bíblia Sagrada', {
+  let m = {}; try { m = e.data ? e.data.json() : {}; } catch (err) { m = { title: 'Gideão', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(m.title || 'Gideão', {
     body: m.body || '', icon: 'assets/icone-192.png', badge: 'assets/icone-192.png', tag: m.tag, data: { url: m.url || '#inicio' }
   }));
 });

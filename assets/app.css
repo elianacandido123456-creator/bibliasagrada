@@ -688,3 +688,19 @@ html[data-tema="escuro"] .alerta-cri{background:#3A1614;color:#FFD9D5}
 .lk-video{width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;flex:1 1 100%}.lk-video iframe{width:100%;height:100%;border:0}
 .lk-card:has(.lk-video){flex-wrap:wrap}
 .lk-ab{font-size:13px;color:var(--az)}
+/* marca Gideão (escudo dos 300) */
+.topo .marca .escudo{width:32px;height:32px;flex:none}
+.marca-txt{display:flex;flex-direction:column;min-width:0;line-height:1.05}
+.marca-app{font-family:Fraunces,Georgia,serif;font-weight:800;font-size:20px;color:inherit}
+.marca-ig{font:500 12px Inter,system-ui,sans-serif;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52vw;display:flex;align-items:center;gap:5px;margin-top:2px}
+.marca-ig .marca-logo{width:16px;height:16px;border-radius:4px;object-fit:contain;background:#fff}
+.gid-hero{background:#14213D;color:#fff;border-radius:20px;padding:26px 20px 22px;text-align:center;margin-bottom:14px}
+.gid-hero .escudo{width:76px;height:76px}
+.gid-nome{font-family:Fraunces,Georgia,serif;font-weight:800;font-size:36px;line-height:1;margin-top:6px}
+.gid-lema{font-size:13px;color:#C9D1E0;margin-top:4px}
+.gid-vers{font-family:Fraunces,Georgia,serif;font-size:19px;line-height:1.3;color:#FFF3D1;margin:16px 0 0}
+.gid-vers small{display:block;font:600 11px Inter,system-ui,sans-serif;letter-spacing:1px;color:#E3A72F;margin-top:4px;text-transform:uppercase}
+.card .gid-vers{color:var(--ink);font-size:16px;text-align:center;margin:14px 0 0}
+.card .gid-vers small{color:#B5562B}
+.gid-rodape{display:flex;align-items:center;justify-content:center;gap:6px;font-size:12px;color:var(--mut);margin:16px 0 0}
+.gid-rodape .escudo{width:18px;height:18px}

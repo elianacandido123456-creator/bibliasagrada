@@ -10,7 +10,7 @@
     removeItem: k => { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (e) {} }
   };
   // ---------- log de erros: vai para a igreja da pessoa e para a plataforma ----------
-  const VERSAO = '1.21';
+  const VERSAO = '1.22';
   const origemErro = () => /admin\.html/.test(location.pathname) ? 'painel' : 'app';
   const errosEnviados = new Map(); let errosSessao = 0;
   function registrarErro(origem, mensagem, detalhe) {
@@ -163,6 +163,10 @@
     petroleo: ['Petróleo', '#0F6E7A', '#0B545D', '#E2F2F4', '#6CC6D1'], terracota: ['Terracota', '#B5531B', '#8E4015', '#FBEDE4', '#F0A273'],
     grafite: ['Grafite', '#374151', '#1F2937', '#EDEFF2', '#C3CAD5'], dourado: ['Dourado', '#8A5A00', '#6B4600', '#F8F0DC', '#E8B95A']
   };
+  // Marca Gideão: escudo dos 300. A linha de baixo mostra a igreja logada.
+  const ESCUDO = '<svg class="escudo" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4l24 8v18c0 16-11 26-24 30C19 56 8 46 8 30V12z" fill="#14213D" stroke="#E3A72F" stroke-width="4" stroke-linejoin="round"/><path d="M41 25a10 10 0 1 0 1 9h-9" fill="none" stroke="#FFF3D1" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M32 8c2 3 3 4 3 6a3 3 0 0 1-6 0c0-2 1-3 3-6z" fill="#E3A72F"/></svg>';
+  function marcaIgreja(nome) { const s = document.querySelector('.topo .marca-ig'); if (s && nome) s.textContent = nome; }
+  const heroGideao = () => `<div class="gid-hero">${ESCUDO}<div class="gid-nome">Gideão</div><div class="gid-lema">Gestão e discipulado para igrejas</div><p class="gid-vers">“Vai nesta tua força… não te enviei eu?”<small>Juízes 6:14</small></p></div>`;
   function aplicarCorIgreja(cor) {
     const c = CORES_IGREJA[cor] || CORES_IGREJA.azul; let el = document.getElementById('corIgreja');
     if (!el) { el = document.createElement('style'); el.id = 'corIgreja'; document.head.appendChild(el); }
@@ -358,5 +362,5 @@
     return conteudo;
   }
 
-  window.BS = { sb, VERSAO, registrarErro, TIPOS_LINK, ytId, dominio, urlOk, tipoSugerido, camposLinks, ligarLinks, lerLinks, cartaoLink, ligarYouTube, salvarLinks, urlDe, carregarScript, qrSvg, lerQR, buscarCep, campoFoto, ligarCampoFoto, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, diasDesde, quando, mudarFonte, mudarTema, CORES_IGREJA, aplicarCorIgreja, redimensionar, urlArquivo, esquecerUrl, enviarImagem, carregarConteudo, carregarArquivo, montarAlias, lembrar, setLembrar };
+  window.BS = { sb, VERSAO, ESCUDO, marcaIgreja, heroGideao, registrarErro, TIPOS_LINK, ytId, dominio, urlOk, tipoSugerido, camposLinks, ligarLinks, lerLinks, cartaoLink, ligarYouTube, salvarLinks, urlDe, carregarScript, qrSvg, lerQR, buscarCep, campoFoto, ligarCampoFoto, esc, norm, telefoneLimpo, emailInterno, telefoneFormatado, markdown, diasDesde, quando, mudarFonte, mudarTema, CORES_IGREJA, aplicarCorIgreja, redimensionar, urlArquivo, esquecerUrl, enviarImagem, carregarConteudo, carregarArquivo, montarAlias, lembrar, setLembrar };
 })();
